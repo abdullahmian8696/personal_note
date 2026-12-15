@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+{% from '_alerts.html' import alerts %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}<span data-greeting>Welcome back</span>, {{ g.user['username'] }}{% endblock %}
+{% block page_subtitle %}Here's how your notes are going.{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{{ url_for('notes.create') }}">{{ icon('plus') }}<span>New note</span></a>{% endblock %}
+{% block content %}
+{{ alerts() }}
+
+{# ---------- Stat cards ---------- #}
+<section class="stats">
+  <div class="stat stat-feature">
+    <div class="stat-head"><span>Total notes</span><span class="stat-icon">{{ icon('notes', 18) }}</span></div>
+    <strong class="stat-value" data-stat="total">{{ stats.total }}</strong>
+    <span class="trend up">{{ icon('up', 14) }} +{{ stats.this_week }} added this week</span>
+  </div>
+  <div class="stat">
+    <div class="stat-head"><span>This week</span><span class="stat-icon">{{ icon('calendar', 18) }}</span></div>
+    <strong class="stat-value" data-stat="week">{{ stats.this_week }}</strong>
+    <span class="trend-text {{ 'up' if stats.change > 0 else ('down' if stats.change < 0 else 'flat') }}">
+      {% if stats.change > 0 %}{{ icon('up', 14) }} +{{ stats.change }}{% elif stats.change < 0 %}{{ icon('down', 14) }} {{ stats.change }}{% else %}No change{% endif %}
+      <span>vs last week ({{ stats.last_week }})</span>
+    </span>
+  </div>
+  <div class="stat">
+    <div class="stat-head"><span>Pinned</span><span class="stat-icon">{{ icon('pin', 18) }}</span></div>
+    <strong class="stat-value" data-stat="pinned">{{ stats.pinned }}</strong>
+    <span class="stat-note">important notes on top</span>
+  </div>
+  <div class="stat">
+    <div class="stat-head"><span>Words written</span><span class="stat-icon">{{ icon('words', 18) }}</span></div>
+    <strong class="stat-value" data-stat="words">{{ "{:,}".format(stats.words) }}</strong>
+    <span class="stat-note">≈ {{ (stats.words / 200)|round|int }} min of reading</span>
+  </div>
+</section>
+
+<section class="dash-row">
+  {# ---------- Activity bar chart ---------- #}
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Writing activity</h2>
+        <p class="muted">Notes created in the last 7 days</p>
+      </div>
+      <span class="pill">{{ stats.this_week }} this week</span>
+    </div>
+    <div class="chart" role="img" aria-label="Bar chart of notes created per day: {% for d in stats.week %}{{ d.label }} {{ d.count }}{{ ', ' if not loop.last }}{% endfor %}">
+      <div class="chart-grid" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      {% for day in stats.week %}
+      <div class="bar-col">
+        <div class="bar-track">
+          <div class="bar{{ ' today' if loop.last }}{{ ' zero' if day.count == 0 }}" style="--h: {{ [day.percent, 4]|max }}%">
+            <span class="bar-tip">{{ day.count }} note{{ '' if day.count == 1 else 's' }}</span>
+          </div>
+        </div>
+        <span class="bar-label{{ ' today' if loop.last }}">{{ 'Today' if loop.last else day.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {# ---------- Weekly goal ring ---------- #}
+  <div class="panel goal">
+    <div class="panel-head">
+      <div>
+        <h2>Weekly goal</h2>
+        <p class="muted">Keep the writing habit going</p>
+      </div>
+      <span class="stat-icon">{{ icon('target', 18) }}</span>
+    </div>
+    {% set c = 339.29 %}
+    <div class="ring" role="img" aria-label="{{ stats.this_week }} of {{ stats.goal }} notes this week">
+      <svg viewBox="0 0 128 128">
+        <circle class="ring-track" cx="64" cy="64" r="54"/>
+        <circle class="ring-fill" cx="64" cy="64" r="54"
+                style="--c: {{ c }}; --offset: {{ (c * (1 - stats.goal_ratio))|round(2) }}"/>
+      </svg>
+      <div class="ring-label">
+        <strong data-stat="goal-percent">{{ stats.goal_percent }}%</strong>
+        <span>{{ stats.this_week }} / {{ stats.goal }} notes</span>
+      </div>
+    </div>
+    <p class="goal-text">
+      {% if stats.goal_left == 0 %}🎉 Goal reached, great work this week!
+      {% else %}{{ stats.goal_left }} more note{{ '' if stats.goal_left == 1 else 's' }} to reach your goal.{% endif %}
+    </p>
+    <form method="post" action="{{ url_for('notes.update_goal') }}" class="goal-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="goal" class="sr-only">Weekly goal</label>
+      <input type="number" id="goal" name="goal" min="{{ min_goal }}" max="{{ max_goal }}" value="{{ stats.goal }}">
+      <button class="btn btn-secondary btn-sm">Update goal</button>
+    </form>
+  </div>
+</section>
+
+<section class="dash-row dash-row-b">
+  {# ---------- Category progress bars ---------- #}
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>By category</h2>
+        <p class="muted">How your notes are split</p>
+      </div>
+    </div>
+    <ul class="cat-bars">
+      {% for cat in stats.categories %}
+      <li>
+        <a href="{{ url_for('notes.list_notes', category=cat.key) }}">
+          <span class="cat-name"><span class="dot dot-{{ cat.key }}"></span>{{ cat.label }}</span>
+          <span class="cat-num">{{ cat.count }} <small>· {{ cat.percent }}%</small></span>
+        </a>
+        <div class="progress"><span class="fill-{{ cat.key }}" style="--w: {{ cat.percent }}%"></span></div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  {# ---------- Recent notes ---------- #}
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Recent notes</h2>
+        <p class="muted">Last edited</p>
+      </div>
+      <a class="link" href="{{ url_for('notes.list_notes') }}">View all {{ icon('right', 14) }}</a>
+    </div>
+    {% if recent %}
+    <ul class="recent">
+      {% for note in recent %}
+      <li>
+        <a href="{{ url_for('notes.view', note_id=note['id']) }}">
+          <span class="recent-icon cat-{{ note['category'] }}">{{ icon('notes', 16) }}</span>
+          <span class="recent-main">
+            <strong>{{ note['title'] }}</strong>
+            <small><time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></small>
+          </span>
+          {% if note['pinned'] %}<span class="recent-pin" title="Pinned">{{ icon('pin', 14) }}</span>{% endif %}
+          <span class="chip chip-{{ note['category'] }}">{{ note['category']|capitalize }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="mini-empty">
+      <p class="muted">No notes yet. Your recent notes will appear here.</p>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('notes.create') }}">{{ icon('plus', 16) }} Write your first note</a>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
