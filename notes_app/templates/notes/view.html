@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block title %}{{ note['title'] }}{% endblock %}
+{% block page_title %}Note{% endblock %}
+{% block page_subtitle %}{{ categories.get(note['category'], 'Personal') }} · {{ words }} words · {{ minutes }} min read{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{{ url_for('notes.edit', note_id=note['id']) }}">{{ icon('edit', 16) }}<span>Edit</span></a>{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a class="back" href="{{ url_for('notes.list_notes') }}">{{ icon('back', 16) }} All notes</a>
+  <article class="panel note-full">
+    <header class="note-head">
+      <div class="note-tags">
+        <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
+        {% if note['pinned'] %}<span class="chip chip-pinned">{{ icon('pin', 12) }} Pinned</span>{% endif %}
+      </div>
+      <h1>{{ note['title'] }}</h1>
+      <div class="note-info">
+        <span>{{ icon('calendar', 14) }} Created <time datetime="{{ note['created_at']|iso_utc }}" data-absolute>{{ note['created_at']|nice_date }}</time></span>
+        <span>{{ icon('clock', 14) }} Edited <time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></span>
+        <span>{{ icon('book', 14) }} {{ minutes }} min read</span>
+      </div>
+    </header>
+    <div class="note-body">{{ note['content'] }}</div>
+    <footer class="note-actions">
+      <a class="btn btn-secondary" href="{{ url_for('notes.edit', note_id=note['id']) }}">{{ icon('edit', 16) }} Edit</a>
+      <form action="{{ url_for('notes.toggle_pin', note_id=note['id']) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('notes.view', note_id=note['id']) }}">
+        <button class="btn btn-secondary">{{ icon('pin', 16) }} {{ 'Unpin' if note['pinned'] else 'Pin' }}</button>
+      </form>
+      <button class="btn btn-danger-ghost" data-open="delete-dialog">{{ icon('trash', 16) }} Delete</button>
+    </footer>
+  </article>
+</div>
+
+<dialog id="delete-dialog" class="dialog">
+  <div class="dialog-icon">{{ icon('trash', 22) }}</div>
+  <h2>Delete this note?</h2>
+  <p class="muted">“{{ note['title'] }}” will be moved to the Trash. You can restore it within 30 days.</p>
+  <div class="actions">
+    <button class="btn btn-ghost" data-close>Cancel</button>
+    <form action="{{ url_for('notes.delete', note_id=note['id']) }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-danger">Move to Trash</button>
+    </form>
+  </div>
+</dialog>
+{% endblock %}

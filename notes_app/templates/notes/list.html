@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% from '_alerts.html' import alerts %}
+{% block title %}{{ heading }}{% endblock %}
+{% block page_title %}{{ heading }}{% endblock %}
+{% block page_subtitle %}{{ notes|length }} note{{ '' if notes|length == 1 else 's' }}{% if q %} matching “{{ q }}”{% endif %}{% endblock %}
+{% block page_actions %}<a class="btn btn-primary" href="{{ url_for('notes.create') }}">{{ icon('plus') }}<span>New note</span></a>{% endblock %}
+{% block content %}
+{{ alerts() }}
+
+<div class="filters">
+  <nav class="tabs" aria-label="Filter notes">
+    <a class="tab{{ ' active' if not category and not pinned_only }}" href="{{ url_for('notes.list_notes', q=q or None, sort=sort) }}">All</a>
+    <a class="tab{{ ' active' if pinned_only }}" href="{{ url_for('notes.list_notes', pinned=1, q=q or None, sort=sort) }}">{{ icon('pin', 14) }} Pinned</a>
+    {% for key, label in categories.items() %}
+      <a class="tab{{ ' active' if category == key }}" href="{{ url_for('notes.list_notes', category=key, q=q or None, sort=sort) }}"><span class="dot dot-{{ key }}"></span>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="sort-form">
+    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+    {% if pinned_only %}<input type="hidden" name="pinned" value="1">{% endif %}
+    <label for="sort" class="sr-only">Sort notes</label>
+    <select name="sort" id="sort" onchange="this.form.submit()">
+      {% for key, option in sort_options.items() %}
+        <option value="{{ key }}" {{ 'selected' if key == sort }}>{{ option[0] }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button class="btn btn-secondary btn-sm">Sort</button></noscript>
+  </form>
+</div>
+
+{% if notes %}
+  <div class="grid">
+  {% for note in notes %}
+    <article class="note-card{{ ' is-pinned' if note['pinned'] }}">
+      <div class="note-card-top">
+        <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
+        <form action="{{ url_for('notes.toggle_pin', note_id=note['id']) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ request.full_path }}">
+          <button class="pin{{ ' active' if note['pinned'] }}" title="{{ 'Unpin' if note['pinned'] else 'Pin to top' }}"
+                  aria-label="{{ 'Unpin' if note['pinned'] else 'Pin' }} {{ note['title'] }}">{{ icon('pin', 16) }}</button>
+        </form>
+      </div>
+      <a class="note-link" href="{{ url_for('notes.view', note_id=note['id']) }}">
+        <h2>{{ note['title'] }}</h2>
+        <p>{{ note['content'][:220] }}{% if note['content']|length > 220 %}…{% endif %}</p>
+      </a>
+      <div class="note-meta">
+        <span>{{ icon('clock', 14) }} <time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></span>
+        <span>{{ icon('words', 14) }} {{ word_count(note['content']) }} words</span>
+      </div>
+    </article>
+  {% endfor %}
+  </div>
+{% elif q or category or pinned_only %}
+  <div class="empty">
+    <div class="empty-icon">{{ icon('search', 26) }}</div>
+    <h2>No matches</h2>
+    <p class="muted">
+      {% if q %}No notes contain “{{ q }}” here.{% elif pinned_only %}You haven’t pinned any notes yet. Pin a note to keep it on top.{% else %}No notes in this category yet.{% endif %}
+    </p>
+    <a class="btn btn-secondary" href="{{ url_for('notes.list_notes') }}">Show all notes</a>
+  </div>
+{% else %}
+  <div class="empty">
+    <div class="empty-icon">{{ icon('logo', 26) }}</div>
+    <h2>No notes yet</h2>
+    <p class="muted">Write down ideas, to-dos or anything you want to remember.</p>
+    <a class="btn btn-primary" href="{{ url_for('notes.create') }}">{{ icon('plus') }} Create your first note</a>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% from '_alerts.html' import alerts %}
+{% set back_url = url_for('notes.view', note_id=note['id']) if note else url_for('notes.list_notes') %}
+{% set selected = request.form.get('category', note['category'] if note else 'personal') %}
+{% block title %}{{ 'Edit note' if note else 'New note' }}{% endblock %}
+{% block page_title %}{{ 'Edit note' if note else 'New note' }}{% endblock %}
+{% block page_subtitle %}{{ 'Update your note and save the changes.' if note else 'Capture an idea before it disappears.' }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a class="back" href="{{ back_url }}">{{ icon('back', 16) }} Back</a>
+  <form method="post" class="panel form" novalidate data-warn-unsaved>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {{ alerts() }}
+    <div class="field">
+      <label for="title">Title</label>
+      <input name="title" id="title" maxlength="{{ max_title }}" autofocus placeholder="Give your note a title"
+             value="{{ request.form.get('title', note['title'] if note else '') }}">
+    </div>
+    <fieldset class="field">
+      <legend>Category</legend>
+      <div class="chip-picker">
+        {% for key, label in categories.items() %}
+        <label class="chip-option">
+          <input type="radio" name="category" value="{{ key }}" {{ 'checked' if selected == key }}>
+          <span><span class="dot dot-{{ key }}"></span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="field">
+      <label for="content">Content</label>
+      <textarea name="content" id="content" rows="12" maxlength="{{ max_content }}" placeholder="Start writing…"
+                data-counter="content-count">{{ request.form.get('content', note['content'] if note else '') }}</textarea>
+      <small class="hint counter" id="content-count" data-max="{{ max_content }}"></small>
+    </div>
+    <div class="actions">
+      <a class="btn btn-ghost" href="{{ back_url }}">Cancel</a>
+      <button class="btn btn-primary">{{ icon('tick', 16) }} {{ 'Save changes' if note else 'Create note' }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

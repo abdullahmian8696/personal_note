@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% from '_alerts.html' import alerts %}
+{% block title %}Trash{% endblock %}
+{% block page_title %}Trash{% endblock %}
+{% block page_subtitle %}Notes here are deleted for good after {{ trash_days }} days.{% endblock %}
+{% block page_actions %}
+{% if notes %}<button class="btn btn-danger-outline" data-open="empty-dialog">{{ icon('trash', 16) }}<span>Empty trash</span></button>{% endif %}
+{% endblock %}
+{% block content %}
+{{ alerts() }}
+{% if notes %}
+<div class="panel trash-list">
+  {% for note in notes %}
+  <div class="trash-item">
+    <span class="recent-icon cat-{{ note['category'] }}">{{ icon('notes', 16) }}</span>
+    <div class="trash-main">
+      <strong>{{ note['title'] }}</strong>
+      <small>{{ categories.get(note['category'], 'Personal') }} · Deleted
+        <time datetime="{{ note['deleted_at']|iso_utc }}" data-relative>{{ note['deleted_at']|nice_date }}</time></small>
+    </div>
+    <form method="post" action="{{ url_for('notes.restore', note_id=note['id']) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-secondary btn-sm">{{ icon('restore', 16) }}<span>Restore</span></button>
+    </form>
+    <form method="post" action="{{ url_for('notes.purge', note_id=note['id']) }}"
+          data-confirm="Delete “{{ note['title'] }}” forever? This can’t be undone.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="icon-btn danger" title="Delete forever" aria-label="Delete {{ note['title'] }} forever">{{ icon('x', 16) }}</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+
+<dialog id="empty-dialog" class="dialog">
+  <div class="dialog-icon">{{ icon('trash', 22) }}</div>
+  <h2>Empty the trash?</h2>
+  <p class="muted">All {{ notes|length }} note{{ '' if notes|length == 1 else 's' }} in the Trash will be deleted forever. This can’t be undone.</p>
+  <div class="actions">
+    <button class="btn btn-ghost" data-close>Cancel</button>
+    <form action="{{ url_for('notes.empty_trash') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-danger">Empty trash</button>
+    </form>
+  </div>
+</dialog>
+{% else %}
+<div class="empty">
+  <div class="empty-icon">{{ icon('trash', 26) }}</div>
+  <h2>Trash is empty</h2>
+  <p class="muted">Deleted notes stay here for {{ trash_days }} days, so you can restore them if you change your mind.</p>
+  <a class="btn btn-secondary" href="{{ url_for('notes.list_notes') }}">Back to notes</a>
+</div>
+{% endif %}
+{% endblock %}
