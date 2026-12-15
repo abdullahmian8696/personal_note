@@ -1,6 +1,6 @@
 # Notely — Personal Notes Web App (Flask)
 
-![tests](https://github.com/YOUR-GITHUB-USERNAME/personal-notes-app/actions/workflows/tests.yml/badge.svg)
+![tests](https://github.com/abdullahmian8696/personal_note/actions/workflows/tests.yml/badge.svg)
 ![coverage](https://img.shields.io/badge/coverage-98%25-brightgreen)
 ![tests](https://img.shields.io/badge/tests-47%20passed-brightgreen)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
