@@ -40,7 +40,7 @@ def ensure_schema() -> None:
 
     - If there are no tables yet, create them.
     - If the database comes from an older version of the app, add the new
-      columns (pinned, category, weekly_goal). Existing notes are kept.
+      columns. Existing notes are kept.
     """
     db = get_db()
     tables = {row["name"] for row in
@@ -51,6 +51,9 @@ def ensure_schema() -> None:
     _add_column_if_missing("notes", "pinned", "INTEGER NOT NULL DEFAULT 0")
     _add_column_if_missing("notes", "category", "TEXT NOT NULL DEFAULT 'personal'")
     _add_column_if_missing("users", "weekly_goal", "INTEGER NOT NULL DEFAULT 5")
+    _add_column_if_missing("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0")
+    _add_column_if_missing("users", "locked_until", "TEXT")
+    _add_column_if_missing("notes", "deleted_at", "TIMESTAMP")
 
 
 @click.command("init-db")

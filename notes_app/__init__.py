@@ -20,18 +20,25 @@ def create_app(test_config: dict | None = None) -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+        # On a real HTTPS server (e.g. PythonAnywhere) set SESSION_COOKIE_SECURE=1
+        # so the cookie is only ever sent over HTTPS.
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+        # Login protection: lock an account after too many wrong passwords.
+        MAX_FAILED_LOGINS=5,
+        LOCKOUT_MINUTES=5,
     )
     if test_config is not None:
         app.config.update(test_config)
 
     os.makedirs(app.instance_path, exist_ok=True)
 
-    from . import auth, csrf, db, filters, notes
+    from . import account, auth, csrf, db, filters, notes
     db.init_app(app)
     csrf.init_app(app)
     filters.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(notes.bp)
+    app.register_blueprint(account.bp)
 
     # Create the tables automatically the first time the app starts.
     with app.app_context():

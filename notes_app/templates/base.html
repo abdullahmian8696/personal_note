@@ -8,7 +8,15 @@
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {# Apply the saved "collapsed sidebar" choice before the page paints (no flicker). #}
-  <script>try { if (localStorage.getItem("sidebar") === "collapsed") document.documentElement.classList.add("sidebar-collapsed"); } catch (e) {}</script>
+  <script>
+    // Apply saved settings before the page paints (no flicker).
+    try {
+      if (localStorage.getItem("sidebar") === "collapsed") document.documentElement.classList.add("sidebar-collapsed");
+      var theme = localStorage.getItem("theme") || "system";
+      if (theme === "system") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = theme;
+    } catch (e) {}
+  </script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {% block layout %}
@@ -42,6 +50,16 @@
         <a href="{{ url_for('notes.list_notes', category=key) }}" class="nav-link{{ ' active' if current_category == key }}" title="{{ label }}">
           <span class="dot dot-{{ key }}"></span><span class="label">{{ label }}</span><span class="count">{{ count }}</span></a>
         {% endfor %}
+
+        <p class="nav-title">Account</p>
+        <a href="{{ url_for('notes.trash') }}" class="nav-link{{ ' active' if endpoint == 'notes.trash' }}" title="Trash">
+          {{ icon('trash') }}<span class="label">Trash</span>{% if sidebar.trash %}<span class="count">{{ sidebar.trash }}</span>{% endif %}</a>
+        <a href="{{ url_for('account.settings') }}" class="nav-link{{ ' active' if endpoint == 'account.settings' }}" title="Settings">
+          {{ icon('settings') }}<span class="label">Settings</span></a>
+        <button type="button" class="nav-link theme-toggle" data-theme-toggle title="Toggle dark mode">
+          <span class="theme-icon-dark">{{ icon('moon') }}</span><span class="theme-icon-light">{{ icon('sun') }}</span>
+          <span class="label"><span class="theme-icon-dark">Dark mode</span><span class="theme-icon-light">Light mode</span></span>
+        </button>
       </nav>
 
       <div class="sidebar-user">
@@ -97,6 +115,16 @@
       </div>
     {% endfor %}
   </div>
+  {# Shared confirmation pop-up for forms with data-confirm="..." (see app.js). #}
+  <dialog id="confirm-dialog" class="dialog">
+    <div class="dialog-icon">{{ icon('alert', 22) }}</div>
+    <h2>Are you sure?</h2>
+    <p class="muted" data-confirm-text></p>
+    <div class="actions">
+      <button class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-danger" data-confirm-ok>Yes, continue</button>
+    </div>
+  </dialog>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
