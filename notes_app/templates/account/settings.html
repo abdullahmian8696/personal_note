@@ -1,0 +1,109 @@
+{% extends 'base.html' %}
+{% from '_alerts.html' import alerts %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block page_subtitle %}Manage your account, appearance and data.{% endblock %}
+{% block content %}
+{{ alerts() }}
+<div class="settings">
+
+  {# ---------- Profile ---------- #}
+  <section class="panel profile">
+    <span class="avatar avatar-lg" aria-hidden="true">{{ g.user['username'][0]|upper }}</span>
+    <div>
+      <h2>{{ g.user['username'] }}</h2>
+      <p class="muted">{{ total - trash }} active note{{ '' if total - trash == 1 else 's' }} · {{ trash }} in Trash · weekly goal {{ g.user['weekly_goal'] }}</p>
+    </div>
+  </section>
+
+  {# ---------- Change password ---------- #}
+  <section class="panel settings-section">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('lock', 18) }}</span>
+      <div>
+        <h2>Change password</h2>
+        <p class="muted">Use at least {{ min_password }} characters. You’ll need your current password.</p>
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('account.change_password') }}" class="form settings-form" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="current">Current password</label>
+        <div class="password">
+          <input type="password" id="current" name="current" autocomplete="current-password">
+          <button type="button" class="reveal" aria-label="Show password">{{ icon('eye', 18) }}</button>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="new">New password</label>
+          <input type="password" id="new" name="new" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="confirm">Confirm new password</label>
+          <input type="password" id="confirm" name="confirm" autocomplete="new-password">
+        </div>
+      </div>
+      <div class="actions"><button class="btn btn-primary">Update password</button></div>
+    </form>
+  </section>
+
+  {# ---------- Appearance ---------- #}
+  <section class="panel settings-section">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('sun', 18) }}</span>
+      <div>
+        <h2>Appearance</h2>
+        <p class="muted">Choose a theme. “System” follows your device setting. Saved in this browser.</p>
+      </div>
+    </div>
+    <div class="theme-picker" role="radiogroup" aria-label="Theme">
+      {% for value, label, ic in [('light', 'Light', 'sun'), ('dark', 'Dark', 'moon'), ('system', 'System', 'settings')] %}
+      <button type="button" class="theme-choice" data-theme-choice="{{ value }}" role="radio" aria-checked="false">
+        <span class="theme-swatch swatch-{{ value }}" aria-hidden="true"><span></span><span></span></span>
+        <span>{{ icon(ic, 16) }} {{ label }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </section>
+
+  {# ---------- Export ---------- #}
+  <section class="panel settings-section settings-inline">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('download', 18) }}</span>
+      <div>
+        <h2>Export your notes</h2>
+        <p class="muted">Download all active notes as a .zip of text files. Your data is yours.</p>
+      </div>
+    </div>
+    <a class="btn btn-secondary" href="{{ url_for('account.export_notes') }}">{{ icon('download', 16) }} Download .zip</a>
+  </section>
+
+  {# ---------- Danger zone ---------- #}
+  <section class="panel settings-section settings-inline danger-zone">
+    <div class="settings-intro">
+      <span class="stat-icon danger">{{ icon('alert', 18) }}</span>
+      <div>
+        <h2>Delete account</h2>
+        <p class="muted">Permanently delete your account and all {{ total }} of your notes. This can’t be undone.</p>
+      </div>
+    </div>
+    <button class="btn btn-danger-outline" data-open="delete-account-dialog">{{ icon('trash', 16) }} Delete account</button>
+  </section>
+</div>
+
+<dialog id="delete-account-dialog" class="dialog">
+  <div class="dialog-icon">{{ icon('alert', 22) }}</div>
+  <h2>Delete your account?</h2>
+  <p class="muted">Your account and all your notes will be deleted forever. Enter your password to confirm.</p>
+  <form method="post" action="{{ url_for('account.delete_account') }}" class="form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="delete-password" class="sr-only">Password</label>
+    <input type="password" id="delete-password" name="password" placeholder="Your password" autocomplete="current-password" required>
+    <div class="actions">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-danger">Delete everything</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
