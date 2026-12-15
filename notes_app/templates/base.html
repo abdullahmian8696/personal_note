@@ -1,0 +1,102 @@
+{% from '_icons.html' import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Notely</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {# Apply the saved "collapsed sidebar" choice before the page paints (no flicker). #}
+  <script>try { if (localStorage.getItem("sidebar") === "collapsed") document.documentElement.classList.add("sidebar-collapsed"); } catch (e) {}</script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% block layout %}
+  {% set endpoint = request.endpoint %}
+  {% set current_category = request.args.get('category') %}
+  {% set pinned_view = request.args.get('pinned') == '1' %}
+  <div class="app">
+    {% if g.user %}
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="sidebar-top">
+        <a class="brand" href="{{ url_for('notes.dashboard') }}">
+          <span class="brand-mark">{{ icon('logo', 18) }}</span><span class="label">Notely</span>
+        </a>
+        <button class="icon-btn collapse-btn" data-sidebar-collapse aria-label="Collapse sidebar" title="Collapse sidebar">{{ icon('panel', 18) }}</button>
+        <button class="icon-btn close-btn" data-sidebar-close aria-label="Close menu">{{ icon('x', 18) }}</button>
+      </div>
+
+      <a class="btn btn-lime btn-block new-note" href="{{ url_for('notes.create') }}" title="New note">{{ icon('plus') }}<span class="label">New note</span></a>
+
+      <nav class="nav">
+        <p class="nav-title">Menu</p>
+        <a href="{{ url_for('notes.dashboard') }}" class="nav-link{{ ' active' if endpoint == 'notes.dashboard' }}" title="Dashboard">
+          {{ icon('grid') }}<span class="label">Dashboard</span></a>
+        <a href="{{ url_for('notes.list_notes') }}" class="nav-link{{ ' active' if endpoint in ['notes.list_notes', 'notes.view', 'notes.edit'] and not current_category and not pinned_view }}" title="All notes">
+          {{ icon('notes') }}<span class="label">All notes</span><span class="count">{{ sidebar.total }}</span></a>
+        <a href="{{ url_for('notes.list_notes', pinned=1) }}" class="nav-link{{ ' active' if pinned_view }}" title="Pinned">
+          {{ icon('pin') }}<span class="label">Pinned</span><span class="count">{{ sidebar.pinned }}</span></a>
+
+        <p class="nav-title">Categories</p>
+        {% for key, label, count in sidebar.categories %}
+        <a href="{{ url_for('notes.list_notes', category=key) }}" class="nav-link{{ ' active' if current_category == key }}" title="{{ label }}">
+          <span class="dot dot-{{ key }}"></span><span class="label">{{ label }}</span><span class="count">{{ count }}</span></a>
+        {% endfor %}
+      </nav>
+
+      <div class="sidebar-user">
+        <span class="avatar" aria-hidden="true">{{ g.user['username'][0]|upper }}</span>
+        <div class="label user-info">
+          <strong>{{ g.user['username'] }}</strong>
+          <small>Personal workspace</small>
+        </div>
+        <form action="{{ url_for('auth.logout') }}" method="post" class="label">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="icon-btn" title="Log out" aria-label="Log out">{{ icon('logout', 18) }}</button>
+        </form>
+      </div>
+    </aside>
+    <div class="sidebar-overlay" data-sidebar-close></div>
+    {% endif %}
+
+    <div class="shell">
+      <header class="topbar">
+        {% if g.user %}<button class="icon-btn menu-btn" data-sidebar-open aria-label="Open menu">{{ icon('menu', 20) }}</button>{% endif %}
+        <div class="topbar-title">
+          <h1>{% block page_title %}{% endblock %}</h1>
+          <p>{% block page_subtitle %}{% endblock %}</p>
+        </div>
+        {% if g.user %}
+        <form class="topbar-search" action="{{ url_for('notes.list_notes') }}" method="get" role="search">
+          {{ icon('search', 16) }}
+          <input name="q" placeholder="Search notes…" aria-label="Search notes" value="{{ request.args.get('q', '') if endpoint == 'notes.list_notes' else '' }}">
+          <kbd>/</kbd>
+        </form>
+        {% endif %}
+        <div class="topbar-actions">{% block page_actions %}{% endblock %}</div>
+      </header>
+
+      <main class="content">
+        {% block content %}{% endblock %}
+      </main>
+
+      <footer class="footer">Notely · SE307 Programming With Python · Üsküdar University</footer>
+    </div>
+  </div>
+{% endblock %}
+
+  {% set messages = get_flashed_messages(with_categories=true) %}
+  {# Success / info messages float in the corner; errors are shown inside the page (see _alerts.html). #}
+  <div class="toasts" aria-live="polite">
+    {% for category, message in messages if category != 'error' %}
+      {% set kind = 'success' if category == 'success' else 'info' %}
+      <div class="toast toast-{{ kind }}" role="status">
+        {{ icon('check' if kind == 'success' else 'info') }}
+        <span>{{ message }}</span>
+        <button class="toast-close" aria-label="Dismiss">{{ icon('x', 16) }}</button>
+      </div>
+    {% endfor %}
+  </div>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

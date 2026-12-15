@@ -1,0 +1,7 @@
+{# Error messages shown inline, right above the form that caused them. #}
+{% from '_icons.html' import icon %}
+{% macro alerts() -%}
+{% for category, message in get_flashed_messages(with_categories=true) if category == 'error' %}
+<div class="alert" role="alert">{{ icon('alert') }}<span>{{ message }}</span></div>
+{% endfor %}
+{%- endmacro %}

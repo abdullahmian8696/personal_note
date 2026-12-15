@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Request refused{% endblock %}
+{% block page_title %}Request refused{% endblock %}
+{% block content %}
+<div class="empty error-page">
+  <div class="error-code">400</div>
+  <h2>Request refused</h2>
+  <p class="muted">The form was missing its security token or it expired. Please go back, reload the page and try again.</p>
+  <a class="btn btn-primary" href="{{ url_for('index') }}">Back to dashboard</a>
+</div>
+{% endblock %}
