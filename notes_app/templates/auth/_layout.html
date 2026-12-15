@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% from '_alerts.html' import alerts %}
+{% block body_class %}auth-page{% endblock %}
+{% block layout %}
+<div class="auth">
+  <section class="auth-brand" aria-hidden="true">
+    <a class="brand brand-light" href="{{ url_for('index') }}"><span class="brand-mark lime">{{ icon('logo', 18) }}</span> Notely</a>
+    <div class="auth-pitch">
+      <h2>Your thoughts,<br><span class="hl">beautifully organised.</span></h2>
+      <p>Write, pin and categorise private notes, and watch your writing habit grow on your dashboard.</p>
+      <ul class="auth-points">
+        <li>{{ icon('shield', 18) }} Passwords stored as secure hashes</li>
+        <li>{{ icon('lock', 18) }} Notes only you can see</li>
+        <li>{{ icon('chart', 18) }} Weekly goals and activity charts</li>
+      </ul>
+    </div>
+    {# Decorative preview of the dashboard #}
+    <div class="auth-preview">
+      <div class="preview-card">
+        <div class="preview-head"><span>This week</span><strong>4 / 5 notes</strong></div>
+        <div class="preview-bars">
+          {% for h in [40, 65, 30, 85, 55, 100, 20] %}<span style="--h: {{ h }}%"{% if loop.index == 6 %} class="on"{% endif %}></span>{% endfor %}
+        </div>
+        <div class="preview-progress"><span style="--w: 80%"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="auth-main">
+    <button type="button" class="icon-btn auth-theme theme-toggle-btn" data-theme-toggle aria-label="Toggle dark mode" title="Toggle dark mode">
+      <span class="theme-icon-dark">{{ icon('moon', 18) }}</span><span class="theme-icon-light">{{ icon('sun', 18) }}</span>
+    </button>
+    <div class="auth-card">
+      <a class="brand auth-mobile-brand" href="{{ url_for('index') }}"><span class="brand-mark">{{ icon('logo', 18) }}</span> Notely</a>
+      <h1>{% block heading %}{% endblock %}</h1>
+      <p class="muted">{% block subheading %}{% endblock %}</p>
+      {{ alerts() }}
+      {% block form %}{% endblock %}
+      <p class="auth-switch">{% block switch %}{% endblock %}</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

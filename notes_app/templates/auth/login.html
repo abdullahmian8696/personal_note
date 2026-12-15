@@ -1,0 +1,23 @@
+{% extends 'auth/_layout.html' %}
+{% block title %}Log in{% endblock %}
+{% block heading %}Welcome back{% endblock %}
+{% block subheading %}Log in to see your private notes.{% endblock %}
+{% block form %}
+<form method="post" class="form" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="username">Username</label>
+    <input name="username" id="username" autocomplete="username" autofocus
+           value="{{ request.form.get('username', '') }}">
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <div class="password">
+      <input type="password" name="password" id="password" autocomplete="current-password">
+      <button type="button" class="reveal" aria-label="Show password">{{ icon('eye', 18) }}</button>
+    </div>
+  </div>
+  <button class="btn btn-primary btn-block">Log in</button>
+</form>
+{% endblock %}
+{% block switch %}New here? <a href="{{ url_for('auth.register') }}">Create an account</a>{% endblock %}
