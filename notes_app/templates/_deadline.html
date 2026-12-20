@@ -1,0 +1,12 @@
+{# Deadline chip with a live countdown ("Due in 2h 15m", "Overdue by 3h").
+   The server writes a fallback text; static/app.js updates it every second. #}
+{% from '_icons.html' import icon %}
+{% macro deadline_chip(note) -%}
+{% set status = deadline(note) %}
+{% if status %}
+<span class="due due-{{ status }}" data-due="{{ note['due_at']|iso_utc }}"
+      data-done="{{ 1 if note['completed_at'] else 0 }}" data-note-id="{{ note['id'] }}" data-note-title="{{ note['title'] }}">
+  {{ icon('circle-check' if status == 'done' else 'clock', 14) }}<span data-due-text>{{ 'Done' if status == 'done' else 'Due ' ~ (note['due_at']|nice_date) }}</span>
+</span>
+{% endif %}
+{%- endmacro %}

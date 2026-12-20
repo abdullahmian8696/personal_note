@@ -2,13 +2,25 @@
 {% from '_alerts.html' import alerts %}
 {% set back_url = url_for('notes.view', note_id=note['id']) if note else url_for('notes.list_notes') %}
 {% set selected = request.form.get('category', note['category'] if note else 'personal') %}
+{# The deadline is stored in UTC. The input shows it in the user's local time
+   (app.js converts it); without JavaScript the UTC time is shown. #}
+{% set due_utc = note['due_at']|iso_utc if note and note['due_at'] else '' %}
 {% block title %}{{ 'Edit note' if note else 'New note' }}{% endblock %}
 {% block page_title %}{{ 'Edit note' if note else 'New note' }}{% endblock %}
 {% block page_subtitle %}{{ 'Update your note and save the changes.' if note else 'Capture an idea before it disappears.' }}{% endblock %}
 {% block content %}
 <div class="narrow">
   <a class="back" href="{{ back_url }}">{{ icon('back', 16) }} Back</a>
-  <form method="post" class="panel form" novalidate data-warn-unsaved>
+  {% if not note %}
+  <div class="draft-banner" data-draft-banner hidden>
+    {{ icon('cloud', 18) }}<span>You have an unsaved draft from <strong data-draft-time>earlier</strong>.</span>
+    <button type="button" class="btn btn-secondary btn-sm" data-draft-restore>Restore draft</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-draft-discard>Discard</button>
+  </div>
+  {% endif %}
+  <form method="post" class="panel form" novalidate data-warn-unsaved
+        {% if note %}data-autosave-url="{{ url_for('notes.autosave', note_id=note['id']) }}"{% else %}data-draft-key="notely-draft-new"{% endif %}>
+    <input type="hidden" name="tz_offset" data-tz-offset>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {{ alerts() }}
     <div class="field">
@@ -28,12 +40,30 @@
       </div>
     </fieldset>
     <div class="field">
+      <label for="due_at">Due date <span class="optional">optional</span></label>
+      <div class="due-picker">
+        <input type="datetime-local" id="due_at" name="due_at"
+               value="{{ request.form.get('due_at', due_utc[:16]) }}"
+               {% if due_utc and not request.form %}data-utc="{{ due_utc }}"{% endif %}>
+        <div class="due-presets" role="group" aria-label="Quick deadlines">
+          <button type="button" class="preset" data-due-preset="today">Today 18:00</button>
+          <button type="button" class="preset" data-due-preset="tomorrow">Tomorrow 09:00</button>
+          <button type="button" class="preset" data-due-preset="week">In 1 week</button>
+          <button type="button" class="preset preset-clear" data-due-preset="clear">No deadline</button>
+        </div>
+      </div>
+      <small class="hint">A due date turns the note into a task with a live countdown and a reminder.</small>
+    </div>
+    <div class="field">
       <label for="content">Content</label>
       <textarea name="content" id="content" rows="12" maxlength="{{ max_content }}" placeholder="Start writing…"
                 data-counter="content-count">{{ request.form.get('content', note['content'] if note else '') }}</textarea>
       <small class="hint counter" id="content-count" data-max="{{ max_content }}"></small>
     </div>
     <div class="actions">
+      <span class="save-status" data-save-status aria-live="polite">
+        {% if note %}{{ icon('cloud', 15) }}<span>Autosave on</span>{% else %}{{ icon('cloud', 15) }}<span>Draft saved in this browser</span>{% endif %}
+      </span>
       <a class="btn btn-ghost" href="{{ back_url }}">Cancel</a>
       <button class="btn btn-primary">{{ icon('tick', 16) }} {{ 'Save changes' if note else 'Create note' }}</button>
     </div>

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_deadline.html' import deadline_chip %}
 {% block title %}{{ note['title'] }}{% endblock %}
 {% block page_title %}Note{% endblock %}
 {% block page_subtitle %}{{ categories.get(note['category'], 'Personal') }} · {{ words }} words · {{ minutes }} min read{% endblock %}
@@ -11,6 +12,7 @@
       <div class="note-tags">
         <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
         {% if note['pinned'] %}<span class="chip chip-pinned">{{ icon('pin', 12) }} Pinned</span>{% endif %}
+        {{ deadline_chip(note) }}
       </div>
       <h1>{{ note['title'] }}</h1>
       <div class="note-info">
@@ -19,6 +21,34 @@
         <span>{{ icon('book', 14) }} {{ minutes }} min read</span>
       </div>
     </header>
+    {% set status = deadline(note) %}
+    {% if status %}
+    {# Live countdown (days : hours : minutes : seconds), updated every second by app.js. #}
+    <section class="task-banner task-{{ status }}" data-countdown="{{ note['due_at']|iso_utc }}"
+             data-done="{{ 1 if note['completed_at'] else 0 }}" aria-label="Deadline">
+      <div class="task-info">
+        <span class="task-label" data-countdown-label>
+          {{ 'Completed' if status == 'done' else ('Overdue by' if status == 'overdue' else 'Time left') }}
+        </span>
+        <strong>Due <time datetime="{{ note['due_at']|iso_utc }}" data-absolute>{{ note['due_at']|nice_date }}</time></strong>
+      </div>
+      <div class="countdown" aria-live="off" {% if status == 'done' %}hidden{% endif %}>
+        <div><strong data-cd="days">--</strong><span>days</span></div>
+        <div><strong data-cd="hours">--</strong><span>hours</span></div>
+        <div><strong data-cd="minutes">--</strong><span>min</span></div>
+        <div><strong data-cd="seconds">--</strong><span>sec</span></div>
+      </div>
+      <form action="{{ url_for('notes.toggle_done', note_id=note['id']) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('notes.view', note_id=note['id']) }}">
+        {% if note['completed_at'] %}
+        <button class="btn btn-secondary">{{ icon('restore', 16) }} Mark as not done</button>
+        {% else %}
+        <button class="btn btn-lime">{{ icon('circle-check', 16) }} Mark as done</button>
+        {% endif %}
+      </form>
+    </section>
+    {% endif %}
     <div class="note-body">{{ note['content'] }}</div>
     <footer class="note-actions">
       <a class="btn btn-secondary" href="{{ url_for('notes.edit', note_id=note['id']) }}">{{ icon('edit', 16) }} Edit</a>

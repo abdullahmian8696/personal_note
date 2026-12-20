@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_alerts.html' import alerts %}
+{% from '_deadline.html' import deadline_chip %}
 {% block title %}{{ heading }}{% endblock %}
 {% block page_title %}{{ heading }}{% endblock %}
 {% block page_subtitle %}{{ notes|length }} note{{ '' if notes|length == 1 else 's' }}{% if q %} matching “{{ q }}”{% endif %}{% endblock %}
@@ -9,16 +10,21 @@
 
 <div class="filters">
   <nav class="tabs" aria-label="Filter notes">
-    <a class="tab{{ ' active' if not category and not pinned_only }}" href="{{ url_for('notes.list_notes', q=q or None, sort=sort) }}">All</a>
+    <a class="tab{{ ' active' if not category and not pinned_only and not tasks_only }}" href="{{ url_for('notes.list_notes', q=q or None) }}">All</a>
+    <a class="tab{{ ' active' if tasks_only }}" href="{{ url_for('notes.list_notes', tasks=1, q=q or None) }}">{{ icon('tasks', 14) }} Tasks</a>
     <a class="tab{{ ' active' if pinned_only }}" href="{{ url_for('notes.list_notes', pinned=1, q=q or None, sort=sort) }}">{{ icon('pin', 14) }} Pinned</a>
     {% for key, label in categories.items() %}
       <a class="tab{{ ' active' if category == key }}" href="{{ url_for('notes.list_notes', category=key, q=q or None, sort=sort) }}"><span class="dot dot-{{ key }}"></span>{{ label }}</a>
     {% endfor %}
   </nav>
-  <form method="get" class="sort-form">
-    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+  <form method="get" class="sort-form" role="search">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
     {% if pinned_only %}<input type="hidden" name="pinned" value="1">{% endif %}
+    {% if tasks_only %}<input type="hidden" name="tasks" value="1">{% endif %}
+    <div class="list-search">
+      {{ icon('search', 16) }}
+      <input name="q" value="{{ q }}" placeholder="Search…" aria-label="Search notes">
+    </div>
     <label for="sort" class="sr-only">Sort notes</label>
     <select name="sort" id="sort" onchange="this.form.submit()">
       {% for key, option in sort_options.items() %}
@@ -32,9 +38,20 @@
 {% if notes %}
   <div class="grid">
   {% for note in notes %}
-    <article class="note-card{{ ' is-pinned' if note['pinned'] }}">
+    <article class="note-card{{ ' is-pinned' if note['pinned'] }}{{ ' is-done' if note['completed_at'] }}">
       <div class="note-card-top">
-        <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
+        <div class="chips">
+          <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
+          {{ deadline_chip(note) }}
+        </div>
+        {% if note['due_at'] %}
+        <form action="{{ url_for('notes.toggle_done', note_id=note['id']) }}" method="post" class="done-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ request.full_path }}">
+          <button class="check{{ ' active' if note['completed_at'] }}" title="{{ 'Mark as not done' if note['completed_at'] else 'Mark as done' }}"
+                  aria-label="{{ 'Mark as not done' if note['completed_at'] else 'Mark as done' }}: {{ note['title'] }}">{{ icon('circle-check' if note['completed_at'] else 'circle', 18) }}</button>
+        </form>
+        {% endif %}
         <form action="{{ url_for('notes.toggle_pin', note_id=note['id']) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="next" value="{{ request.full_path }}">
@@ -53,12 +70,12 @@
     </article>
   {% endfor %}
   </div>
-{% elif q or category or pinned_only %}
+{% elif q or category or pinned_only or tasks_only %}
   <div class="empty">
     <div class="empty-icon">{{ icon('search', 26) }}</div>
     <h2>No matches</h2>
     <p class="muted">
-      {% if q %}No notes contain “{{ q }}” here.{% elif pinned_only %}You haven’t pinned any notes yet. Pin a note to keep it on top.{% else %}No notes in this category yet.{% endif %}
+      {% if q %}No notes contain “{{ q }}” here.{% elif tasks_only %}No tasks yet. Add a due date to a note to turn it into a task with a countdown.{% elif pinned_only %}You haven’t pinned any notes yet. Pin a note to keep it on top.{% else %}No notes in this category yet.{% endif %}
     </p>
     <a class="btn btn-secondary" href="{{ url_for('notes.list_notes') }}">Show all notes</a>
   </div>

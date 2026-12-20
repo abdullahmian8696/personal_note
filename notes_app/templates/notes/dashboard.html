@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_alerts.html' import alerts %}
+{% from '_deadline.html' import deadline_chip %}
 {% block title %}Dashboard{% endblock %}
 {% block page_title %}<span data-greeting>Welcome back</span>, {{ g.user['username'] }}{% endblock %}
 {% block page_subtitle %}Here's how your notes are going.{% endblock %}
@@ -12,7 +13,7 @@
   <div class="stat stat-feature">
     <div class="stat-head"><span>Total notes</span><span class="stat-icon">{{ icon('notes', 18) }}</span></div>
     <strong class="stat-value" data-stat="total">{{ stats.total }}</strong>
-    <span class="trend up">{{ icon('up', 14) }} +{{ stats.this_week }} added this week</span>
+    <span class="trend flat">{{ icon('words', 14) }} <span data-stat="words">{{ "{:,}".format(stats.words) }}</span>&nbsp;words written</span>
   </div>
   <div class="stat">
     <div class="stat-head"><span>This week</span><span class="stat-icon">{{ icon('calendar', 18) }}</span></div>
@@ -22,15 +23,19 @@
       <span>vs last week ({{ stats.last_week }})</span>
     </span>
   </div>
+  <a class="stat stat-link" href="{{ url_for('notes.list_notes', tasks=1) }}">
+    <div class="stat-head"><span>Open tasks</span><span class="stat-icon">{{ icon('tasks', 18) }}</span></div>
+    <strong class="stat-value" data-stat="tasks">{{ tasks.open }}</strong>
+    {% if tasks.overdue %}
+    <span class="trend-text down">{{ icon('alert', 14) }} {{ tasks.overdue }} overdue</span>
+    {% else %}
+    <span class="trend-text up">{{ icon('circle-check', 14) }} {{ tasks.done_week }} done this week</span>
+    {% endif %}
+  </a>
   <div class="stat">
-    <div class="stat-head"><span>Pinned</span><span class="stat-icon">{{ icon('pin', 18) }}</span></div>
-    <strong class="stat-value" data-stat="pinned">{{ stats.pinned }}</strong>
-    <span class="stat-note">important notes on top</span>
-  </div>
-  <div class="stat">
-    <div class="stat-head"><span>Words written</span><span class="stat-icon">{{ icon('words', 18) }}</span></div>
-    <strong class="stat-value" data-stat="words">{{ "{:,}".format(stats.words) }}</strong>
-    <span class="stat-note">≈ {{ (stats.words / 200)|round|int }} min of reading</span>
+    <div class="stat-head"><span>Focus this week</span><span class="stat-icon">{{ icon('timer', 18) }}</span></div>
+    <strong class="stat-value"><span data-stat="focus">{{ focus.minutes }}</span><small> min</small></strong>
+    <span class="stat-note">{{ focus.sessions }} focus session{{ '' if focus.sessions == 1 else 's' }}</span>
   </div>
 </section>
 
@@ -90,6 +95,64 @@
       <input type="number" id="goal" name="goal" min="{{ min_goal }}" max="{{ max_goal }}" value="{{ stats.goal }}">
       <button class="btn btn-secondary btn-sm">Update goal</button>
     </form>
+  </div>
+</section>
+
+<section class="dash-row">
+  {# ---------- Upcoming deadlines (live countdowns) ---------- #}
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Upcoming deadlines</h2>
+        <p class="muted">Open tasks, soonest first</p>
+      </div>
+      <div class="panel-tools">
+        <button type="button" class="btn btn-secondary btn-sm" data-enable-reminders hidden>{{ icon('bell', 15) }} Enable reminders</button>
+        <a class="link" href="{{ url_for('notes.list_notes', tasks=1) }}">All tasks {{ icon('right', 14) }}</a>
+      </div>
+    </div>
+    {% if upcoming %}
+    <ul class="deadlines">
+      {% for note in upcoming %}
+      <li class="deadline-row deadline-{{ deadline(note) }}">
+        <form action="{{ url_for('notes.toggle_done', note_id=note['id']) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ url_for('notes.dashboard') }}">
+          <button class="check" title="Mark as done" aria-label="Mark as done: {{ note['title'] }}">{{ icon('circle', 18) }}</button>
+        </form>
+        <a href="{{ url_for('notes.view', note_id=note['id']) }}" class="deadline-main">
+          <strong>{{ note['title'] }}</strong>
+          <small>Due <time datetime="{{ note['due_at']|iso_utc }}" data-absolute>{{ note['due_at']|nice_date }}</time></small>
+        </a>
+        {{ deadline_chip(note) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="mini-empty">
+      <p class="muted">No upcoming deadlines. Give a note a due date to track it here with a countdown.</p>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('notes.create') }}">{{ icon('plus', 16) }} New task</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {# ---------- Focus timer summary ---------- #}
+  <div class="panel focus-card">
+    <div class="panel-head">
+      <div>
+        <h2>Focus timer</h2>
+        <p class="muted">Pomodoro: 25 min focus, 5 min break</p>
+      </div>
+      <span class="stat-icon">{{ icon('timer', 18) }}</span>
+    </div>
+    <div class="focus-card-body">
+      <div class="focus-big"><strong data-focus-mirror>25:00</strong><span data-focus-mirror-label>Ready</span></div>
+      <dl class="focus-numbers">
+        <div><dt>This week</dt><dd>{{ focus.minutes }} min</dd></div>
+        <div><dt>Sessions</dt><dd>{{ focus.sessions }}</dd></div>
+      </dl>
+    </div>
+    <button type="button" class="btn btn-primary btn-block" data-focus-quickstart>{{ icon('play', 16) }} Start a focus session</button>
   </div>
 </section>
 
