@@ -26,19 +26,24 @@ def create_app(test_config: dict | None = None) -> Flask:
         # Login protection: lock an account after too many wrong passwords.
         MAX_FAILED_LOGINS=5,
         LOCKOUT_MINUTES=5,
+        # Log users out after this many minutes without activity (set the
+        # IDLE_TIMEOUT_MINUTES environment variable to e.g. 2 for a quick demo).
+        IDLE_TIMEOUT_MINUTES=int(os.environ.get("IDLE_TIMEOUT_MINUTES", 30)),
     )
     if test_config is not None:
         app.config.update(test_config)
 
     os.makedirs(app.instance_path, exist_ok=True)
 
-    from . import account, auth, csrf, db, filters, notes
+    from . import account, auth, csrf, db, deadlines, filters, focus, notes
     db.init_app(app)
     csrf.init_app(app)
     filters.init_app(app)
+    deadlines.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(notes.bp)
     app.register_blueprint(account.bp)
+    app.register_blueprint(focus.bp)
 
     # Create the tables automatically the first time the app starts.
     with app.app_context():

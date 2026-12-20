@@ -1,15 +1,28 @@
-"""Notes: dashboard, list, search, sort, filter, pin, create, view, edit, delete.
+"""Notes: dashboard, list, search, sort, filter, pin, tasks, autosave, create, view,
+edit, delete.
 
 Every query includes `user_id = ?`, so a user can only ever touch their own notes.
 """
 import sqlite3
 from datetime import datetime, timezone
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    abort,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 
 from .auth import login_required
 from .categories import CATEGORIES, DEFAULT_CATEGORY
 from .db import get_db
+from .deadlines import DB_FORMAT, parse_due, utc_now
+from .focus import week_totals
 from .stats import compute_dashboard, word_count
 
 bp = Blueprint("notes", __name__, url_prefix="/notes")
@@ -29,6 +42,8 @@ SORT_OPTIONS = {
     "created": ("Newest first", "created_at DESC, id DESC"),
     "oldest": ("Oldest first", "created_at ASC, id ASC"),
     "title": ("Title A-Z", "title COLLATE NOCASE ASC"),
+    # open tasks first (soonest deadline first), then done tasks, then notes without one
+    "due": ("Due date", "due_at IS NULL, completed_at IS NOT NULL, due_at ASC, id ASC"),
 }
 
 
@@ -60,11 +75,15 @@ def safe_next(target: str | None) -> str:
     return url_for("notes.list_notes")
 
 
-def read_form() -> tuple[str, str, str, str | None]:
-    """Read and validate the note form. Returns (title, content, category, error)."""
+def read_form() -> tuple[str, str, str, str | None, str | None]:
+    """Read and validate the note form.
+
+    Returns (title, content, category, due_at, error). due_at is a UTC string or None.
+    """
     title = request.form.get("title", "").strip()
     content = request.form.get("content", "").strip()
     category = request.form.get("category", DEFAULT_CATEGORY)
+    due_at, due_error = parse_due(request.form.get("due_at"), request.form.get("tz_offset"))
     error = None
     if not title:
         error = "Title is required."
@@ -76,7 +95,9 @@ def read_form() -> tuple[str, str, str, str | None]:
         error = f"Content can be at most {MAX_CONTENT:,} characters."
     elif category not in CATEGORIES:
         error = "Please choose a valid category."
-    return title, content, category, error
+    elif due_error:
+        error = due_error
+    return title, content, category, due_at, error
 
 
 def render_form(note: sqlite3.Row | None):
@@ -98,8 +119,15 @@ def sidebar_counts() -> dict:
     per_category = {row["category"]: row["n"] for row in rows}
     trash = db.execute("SELECT COUNT(*) FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL",
                        (user["id"],)).fetchone()[0]
+    tasks = db.execute(
+        "SELECT COUNT(*) AS open, SUM(due_at < ?) AS overdue FROM notes"
+        f" WHERE user_id = ? AND {ACTIVE} AND due_at IS NOT NULL AND completed_at IS NULL",
+        (utc_now().strftime(DB_FORMAT), user["id"]),
+    ).fetchone()
     return {"sidebar": {
         "trash": trash,
+        "tasks": tasks["open"],
+        "overdue": tasks["overdue"] or 0,
         "total": sum(per_category.values()),
         "pinned": sum(row["p"] or 0 for row in rows),
         "categories": [(key, label, per_category.get(key, 0))
@@ -121,7 +149,22 @@ def dashboard():
         " ORDER BY updated_at DESC, id DESC LIMIT 5",
         (g.user["id"],),
     ).fetchall()
+    # Deadlines: open tasks, soonest first (overdue ones come first automatically).
+    upcoming = db.execute(
+        f"SELECT * FROM notes WHERE user_id = ? AND {ACTIVE}"
+        " AND due_at IS NOT NULL AND completed_at IS NULL ORDER BY due_at ASC LIMIT 6",
+        (g.user["id"],),
+    ).fetchall()
+    tasks = db.execute(
+        "SELECT SUM(completed_at IS NULL) AS open,"
+        " SUM(completed_at IS NULL AND due_at < ?) AS overdue,"
+        " SUM(completed_at >= date('now', '-6 days')) AS done_week"
+        f" FROM notes WHERE user_id = ? AND {ACTIVE} AND due_at IS NOT NULL",
+        (utc_now().strftime(DB_FORMAT), g.user["id"]),
+    ).fetchone()
     return render_template("notes/dashboard.html", stats=stats, recent=recent,
+                           upcoming=upcoming, focus=week_totals(g.user["id"]),
+                           tasks={key: tasks[key] or 0 for key in ("open", "overdue", "done_week")},
                            min_goal=MIN_GOAL, max_goal=MAX_GOAL)
 
 
@@ -155,6 +198,9 @@ def list_notes():
     if category not in CATEGORIES:
         category = None
     pinned_only = request.args.get("pinned") == "1"
+    tasks_only = request.args.get("tasks") == "1"
+    if tasks_only and "sort" not in request.args:
+        sort = "due"                      # the Tasks view sorts by deadline by default
 
     sql = f"SELECT * FROM notes WHERE user_id = ? AND {ACTIVE}"
     params: list = [g.user["id"]]
@@ -166,10 +212,16 @@ def list_notes():
         params.append(category)
     if pinned_only:
         sql += " AND pinned = 1"
-    sql += f" ORDER BY pinned DESC, {SORT_OPTIONS[sort][1]}"
+    if tasks_only:
+        sql += " AND due_at IS NOT NULL"
+    # In the Tasks view the deadline decides the order; elsewhere pinned notes come first.
+    first = "" if tasks_only else "pinned DESC, "
+    sql += f" ORDER BY {first}{SORT_OPTIONS[sort][1]}"
     notes = get_db().execute(sql, params).fetchall()
 
-    if pinned_only:
+    if tasks_only:
+        heading = "Tasks"
+    elif pinned_only:
         heading = "Pinned notes"
     elif category:
         heading = f"{CATEGORIES[category]} notes"
@@ -177,7 +229,7 @@ def list_notes():
         heading = "All notes"
     return render_template("notes/list.html", notes=notes, q=q, sort=sort,
                            sort_options=SORT_OPTIONS, category=category,
-                           pinned_only=pinned_only, heading=heading,
+                           pinned_only=pinned_only, tasks_only=tasks_only, heading=heading,
                            categories=CATEGORIES, word_count=word_count)
 
 
@@ -185,14 +237,15 @@ def list_notes():
 @login_required
 def create():
     if request.method == "POST":
-        title, content, category, error = read_form()
+        title, content, category, due_at, error = read_form()
         if error:
             flash(error, "error")
         else:
             db = get_db()
             cur = db.execute(
-                "INSERT INTO notes (user_id, title, content, category) VALUES (?, ?, ?, ?)",
-                (g.user["id"], title, content, category),
+                "INSERT INTO notes (user_id, title, content, category, due_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (g.user["id"], title, content, category, due_at),
             )
             db.commit()
             flash("Note created.", "success")
@@ -209,22 +262,86 @@ def view(note_id: int):
                            minutes=max(1, round(words / 200)), categories=CATEGORIES)
 
 
+def save_note(note_id: int, title: str, content: str, category: str,
+              due_at: str | None) -> None:
+    db = get_db()
+    db.execute(
+        "UPDATE notes SET title = ?, content = ?, category = ?, due_at = ?,"
+        " updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        (title, content, category, due_at, note_id, g.user["id"]),
+    )
+    db.commit()
+
+
+@bp.route("/<int:note_id>/autosave", methods=("POST",))
+@login_required
+def autosave(note_id: int):
+    """Called by JavaScript a moment after the user stops typing on the edit page.
+    Answers with JSON instead of a page, so the user stays where they are."""
+    get_own_note(note_id)
+    title, content, category, due_at, error = read_form()
+    if error:
+        return jsonify(ok=False, error=error), 400
+    save_note(note_id, title, content, category, due_at)
+    return jsonify(ok=True, saved_at=utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+@bp.route("/<int:note_id>/done", methods=("POST",))
+@login_required
+def toggle_done(note_id: int):
+    """Mark a task as done, or back to not done."""
+    note = get_own_note(note_id)
+    db = get_db()
+    if note["completed_at"]:
+        db.execute("UPDATE notes SET completed_at = NULL WHERE id = ? AND user_id = ?",
+                   (note_id, g.user["id"]))
+        flash("Task marked as not done.", "info")
+    else:
+        db.execute("UPDATE notes SET completed_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+                   (note_id, g.user["id"]))
+        flash("Task completed. Nice work!", "success")
+    db.commit()
+    return redirect(safe_next(request.form.get("next")))
+
+
+@bp.route("/search.json")
+@login_required
+def search_json():
+    """Quick search for the Ctrl+K command palette. Returns up to 8 of the user's notes."""
+    q = request.args.get("q", "").strip()
+    sql = f"SELECT * FROM notes WHERE user_id = ? AND {ACTIVE}"
+    params: list = [g.user["id"]]
+    if q:
+        sql += " AND (title LIKE ? OR content LIKE ?)"
+        params += [f"%{q}%", f"%{q}%"]
+    sql += " ORDER BY pinned DESC, updated_at DESC, id DESC LIMIT 8"
+    results = []
+    for note in get_db().execute(sql, params).fetchall():
+        snippet = " ".join(note["content"].split())
+        results.append({
+            "id": note["id"],
+            "title": note["title"],
+            "category": note["category"],
+            "category_label": CATEGORIES.get(note["category"], "Personal"),
+            "pinned": bool(note["pinned"]),
+            "done": bool(note["completed_at"]),
+            "due_at": note["due_at"].replace(" ", "T") + "Z" if note["due_at"] else None,
+            "snippet": snippet[:90] + ("…" if len(snippet) > 90 else ""),
+            "url": url_for("notes.view", note_id=note["id"]),
+        })
+    return jsonify(results=results)
+
+
 @bp.route("/<int:note_id>/edit", methods=("GET", "POST"))
 @login_required
 def edit(note_id: int):
     note = get_own_note(note_id)
     if request.method == "POST":
-        title, content, category, error = read_form()
+        title, content, category, due_at, error = read_form()
         if error:
             flash(error, "error")
         else:
-            db = get_db()
-            db.execute(
-                "UPDATE notes SET title = ?, content = ?, category = ?,"
-                " updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
-                (title, content, category, note_id, g.user["id"]),
-            )
-            db.commit()
+            save_note(note_id, title, content, category, due_at)
             flash("Changes saved.", "success")
             return redirect(url_for("notes.view", note_id=note_id))
     return render_form(note)

@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS focus_sessions;
 DROP TABLE IF EXISTS notes;
 DROP TABLE IF EXISTS users;
 
@@ -20,5 +21,15 @@ CREATE TABLE notes (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- stored in UTC
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_at TIMESTAMP,                          -- NULL = active, set = in Trash
+    due_at TEXT,                                   -- deadline in UTC; NULL = no deadline
+    completed_at TEXT,                             -- when the task was marked done
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
+CREATE TABLE focus_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    minutes INTEGER NOT NULL,                      -- length of the finished focus session
+    completed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );

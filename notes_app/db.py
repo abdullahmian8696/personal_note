@@ -54,6 +54,15 @@ def ensure_schema() -> None:
     _add_column_if_missing("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0")
     _add_column_if_missing("users", "locked_until", "TEXT")
     _add_column_if_missing("notes", "deleted_at", "TIMESTAMP")
+    _add_column_if_missing("notes", "due_at", "TEXT")
+    _add_column_if_missing("notes", "completed_at", "TEXT")
+    db.execute("""CREATE TABLE IF NOT EXISTS focus_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        minutes INTEGER NOT NULL,
+        completed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)""")
+    db.commit()
 
 
 @click.command("init-db")

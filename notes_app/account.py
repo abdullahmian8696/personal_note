@@ -96,6 +96,8 @@ def export_notes():
                 f"{'=' * len(note['title'])}\n"
                 f"Category: {CATEGORIES.get(note['category'], note['category'])}\n"
                 f"Pinned:   {'yes' if note['pinned'] else 'no'}\n"
+                f"Due:      {note['due_at'] + ' UTC' if note['due_at'] else '-'}"
+                f"{' (done)' if note['completed_at'] else ''}\n"
                 f"Created:  {note['created_at']} UTC\n"
                 f"Updated:  {note['updated_at']} UTC\n\n"
                 f"{note['content']}\n"
