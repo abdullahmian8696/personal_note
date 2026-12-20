@@ -3,6 +3,7 @@ import functools
 import math
 import re
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 
 from flask import (
@@ -10,6 +11,7 @@ from flask import (
     current_app,
     flash,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -26,15 +28,34 @@ USERNAME_RULE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
 MIN_PASSWORD_LENGTH = 6
 
 
+def idle_message(minutes: int) -> str:
+    unit = "minute" if minutes == 1 else "minutes"
+    return f"You were logged out after {minutes} {unit} without activity."
+
+
 @bp.before_app_request
 def load_logged_in_user() -> None:
-    """Before every request, put the logged-in user (or None) in g.user."""
+    """Before every request, put the logged-in user (or None) in g.user.
+
+    Also logs the user out if they were inactive for too long: every request
+    stores the current time in session["last_seen"]; if the gap since the last
+    request is bigger than IDLE_TIMEOUT_MINUTES, the session is cleared.
+    """
     user_id = session.get("user_id")
     g.user = None
-    if user_id is not None:
-        g.user = get_db().execute(
-            "SELECT id, username, weekly_goal FROM users WHERE id = ?", (user_id,)
-        ).fetchone()
+    if user_id is None:
+        return
+    now = int(time.time())
+    timeout = current_app.config["IDLE_TIMEOUT_MINUTES"] * 60
+    last_seen = session.get("last_seen", now)
+    if now - last_seen > timeout:
+        session.clear()
+        flash(idle_message(timeout // 60), "info")
+        return
+    session["last_seen"] = now
+    g.user = get_db().execute(
+        "SELECT id, username, weekly_goal FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
 
 
 def login_required(view):
@@ -156,6 +177,7 @@ def login():
             db.commit()
             session.clear()              # drop any old session data
             session["user_id"] = user["id"]
+            session["last_seen"] = int(time.time())
             session.permanent = True     # stay logged in for 7 days
             flash(f"Welcome back, {user['username']}!", "success")
             return redirect(url_for("notes.dashboard"))
@@ -168,5 +190,17 @@ def login():
 @bp.route("/logout", methods=("POST",))
 def logout():
     session.clear()
-    flash("You have been logged out.", "info")
+    if request.form.get("reason") == "timeout":
+        flash(idle_message(current_app.config["IDLE_TIMEOUT_MINUTES"]), "info")
+    else:
+        flash("You have been logged out.", "info")
     return redirect(url_for("auth.login"))
+
+
+@bp.route("/ping")
+def ping():
+    """Called by JavaScript ("Stay logged in", or while the user is active) to keep
+    the session alive. Visiting any page also counts as activity."""
+    if g.user is None:
+        return jsonify(ok=False), 401
+    return jsonify(ok=True, timeout=current_app.config["IDLE_TIMEOUT_MINUTES"] * 60)

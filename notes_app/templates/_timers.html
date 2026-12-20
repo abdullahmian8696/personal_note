@@ -1,0 +1,61 @@
+{# Settings that the JavaScript needs (read in static/app.js). #}
+<div id="app-config" hidden
+     data-idle-timeout="{{ config.IDLE_TIMEOUT_MINUTES * 60 }}"
+     data-ping-url="{{ url_for('auth.ping') }}"
+     data-focus-url="{{ url_for('focus.log_session') }}"
+     data-search-url="{{ url_for('notes.search_json') }}"></div>
+
+{# Hidden form used to log out when the inactivity countdown reaches zero. #}
+<form id="timeout-logout" method="post" action="{{ url_for('auth.logout') }}" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="reason" value="timeout">
+</form>
+
+{# ---------- Session timeout warning ---------- #}
+<dialog id="timeout-dialog" class="dialog timeout-dialog">
+  <div class="timeout-count" aria-live="assertive"><strong data-timeout-seconds>60</strong><span>seconds</span></div>
+  <h2>Are you still there?</h2>
+  <p class="muted">For your security, you’ll be logged out soon because there has been no activity.</p>
+  <div class="actions">
+    <button class="btn btn-ghost" data-timeout-logout>Log out now</button>
+    <button class="btn btn-primary" data-timeout-stay>Stay logged in</button>
+  </div>
+</dialog>
+
+{# ---------- Command palette (Ctrl+K) ---------- #}
+<dialog id="palette" class="palette" aria-label="Command palette">
+  <div class="palette-search">
+    {{ icon('search', 18) }}
+    <input type="text" placeholder="Search notes or type a command…" aria-label="Search notes or commands"
+           autocomplete="off" spellcheck="false" data-palette-input>
+    <kbd>Esc</kbd>
+  </div>
+  <div class="palette-results" role="listbox" data-palette-results></div>
+  <div class="palette-foot">
+    <span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span>
+  </div>
+</dialog>
+
+{# Actions shown in the palette. "js:" actions are handled in app.js. #}
+<script type="application/json" id="palette-actions">
+[
+  {"label": "New note", "hint": "Create a note", "icon": "plus", "url": "{{ url_for('notes.create') }}"},
+  {"label": "Dashboard", "hint": "Go to", "icon": "grid", "url": "{{ url_for('notes.dashboard') }}"},
+  {"label": "All notes", "hint": "Go to", "icon": "notes", "url": "{{ url_for('notes.list_notes') }}"},
+  {"label": "Tasks", "hint": "Go to · notes with a due date", "icon": "tasks", "url": "{{ url_for('notes.list_notes', tasks=1) }}"},
+  {"label": "Pinned notes", "hint": "Go to", "icon": "pin", "url": "{{ url_for('notes.list_notes', pinned=1) }}"},
+  {% for key, label, _count in sidebar.categories %}{"label": "{{ label }} notes", "hint": "Category", "icon": "folder", "url": "{{ url_for('notes.list_notes', category=key) }}"},
+  {% endfor %}{"label": "Trash", "hint": "Go to", "icon": "trash", "url": "{{ url_for('notes.trash') }}"},
+  {"label": "Settings", "hint": "Go to", "icon": "settings", "url": "{{ url_for('account.settings') }}"},
+  {"label": "Start focus timer", "hint": "Timer", "icon": "timer", "url": "js:focus"},
+  {"label": "Toggle dark mode", "hint": "Appearance", "icon": "moon", "url": "js:theme"},
+  {"label": "Export notes (.zip)", "hint": "Download", "icon": "download", "url": "{{ url_for('account.export_notes') }}"}
+]
+</script>
+
+{# Icon sprites the palette copies into its result rows. #}
+<template id="palette-icons">
+  {% for name in ['plus', 'grid', 'notes', 'tasks', 'pin', 'folder', 'trash', 'settings', 'timer', 'moon', 'download', 'search', 'arrow-right'] %}
+  <span data-icon="{{ name }}">{{ icon(name, 16) }}</span>
+  {% endfor %}
+</template>

@@ -1,0 +1,32 @@
+{# Focus (Pomodoro) timer in the top bar. All timing happens in static/app.js;
+   finished focus sessions are reported to /focus/sessions. #}
+<div class="focus" data-focus>
+  <button type="button" class="focus-pill" data-focus-toggle aria-haspopup="dialog" aria-expanded="false" title="Focus timer">
+    {{ icon('timer', 16) }}<span class="focus-pill-time" data-focus-pill>Focus</span>
+  </button>
+  <div class="focus-panel" data-focus-panel role="dialog" aria-label="Focus timer" hidden>
+    <div class="focus-modes" role="tablist">
+      <button type="button" role="tab" data-focus-mode="focus">Focus</button>
+      <button type="button" role="tab" data-focus-mode="short">Short break</button>
+      <button type="button" role="tab" data-focus-mode="long">Long break</button>
+    </div>
+    <div class="focus-ring">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="focus-ring-track" cx="60" cy="60" r="52"/>
+        <circle class="focus-ring-fill" cx="60" cy="60" r="52" data-focus-ring/>
+      </svg>
+      <div class="focus-ring-label">
+        <strong data-focus-time>25:00</strong>
+        <span data-focus-label>Ready to focus</span>
+      </div>
+    </div>
+    <div class="focus-controls">
+      <button type="button" class="icon-btn" data-focus-reset title="Reset" aria-label="Reset timer">{{ icon('restore', 18) }}</button>
+      <button type="button" class="btn btn-primary focus-start" data-focus-start>{{ icon('play', 16) }}<span>Start</span></button>
+      <button type="button" class="icon-btn" data-focus-skip title="Skip to next" aria-label="Skip to next">{{ icon('skip', 18) }}</button>
+    </div>
+    <p class="focus-stats">
+      {{ icon('flame', 14) }} <span data-focus-today>0 sessions today</span>
+    </p>
+  </div>
+</div>
