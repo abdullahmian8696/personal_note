@@ -1,8 +1,8 @@
 # Notely — Personal Notes Web App (Flask)
 
 ![tests](https://github.com/abdullahmian8696/personal_note/actions/workflows/tests.yml/badge.svg)
-![coverage](https://img.shields.io/badge/coverage-98%25-brightgreen)
-![tests](https://img.shields.io/badge/tests-47%20passed-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
+![tests](https://img.shields.io/badge/tests-69%20passed-brightgreen)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 
 **Course:** SE307 Programming With Python (Instructor: Selma Güzel) — Topic SE307-80
@@ -31,8 +31,27 @@ their notes.
 - Times shown in each visitor's own time zone ("5 minutes ago")
 - Notes saved in SQLite, so they survive a restart
 
+**Tasks and timers**
+- **Due dates:** any note can get a deadline (with quick presets like "Tomorrow 09:00"),
+  which turns it into a task. Times are stored in UTC and shown in each user's own time zone.
+- **Live countdowns:** task cards show "Due in 2h 15m" / "Overdue by 3h", updated every
+  second; the note page shows a days : hours : minutes : seconds countdown.
+- **Mark as done**, a **Tasks** view sorted by deadline, and a red overdue badge in the sidebar.
+- **Reminders:** a browser notification 15 minutes before and at the deadline (while Notely is open).
+- **Focus (Pomodoro) timer** in the top bar: 25 min focus, 5 min short break, 15 min long
+  break every 4th round. It keeps running between pages and tabs, shows the time in the
+  browser tab, plays a sound at the end, and saves finished sessions so the dashboard can
+  show focus minutes per week.
+- **Autosave:** the edit page saves automatically 1.5 s after you stop typing
+  ("Saving… / Saved just now", Ctrl+S saves instantly). New notes keep a draft in the
+  browser that can be restored after closing the tab.
+- **Session timeout:** after 30 minutes without activity the server logs you out; one
+  minute before, a countdown asks "Are you still there?" with a "Stay logged in" button.
+- **Command palette:** press **Ctrl+K** (or `/`) to search notes and jump to any page or action.
+
 **Dashboard**
-- Stat cards: total notes, notes this week (with change vs last week), pinned, words written
+- Stat cards: total notes and words, notes this week (vs last week), open/overdue tasks, focus minutes
+- Upcoming deadlines with live countdowns and a done checkbox, plus a focus timer summary
 - Bar chart of notes created in the last 7 days
 - Weekly writing goal with a progress ring (goal can be changed, 1–50)
 - Category breakdown with progress bars
@@ -56,7 +75,7 @@ their notes.
   `.zip`, delete the account and all its notes (needs the password)
 
 **Quality**
-- 47 automated tests, 98% code coverage
+- 69 automated tests, 99% code coverage
 - CSRF protection on every form, hardened session cookie
 - GitHub Actions runs lint + tests on every push (Python 3.10, 3.12, 3.13)
 
@@ -74,6 +93,13 @@ Open http://127.0.0.1:5000 and create an account. The database
 from an older version of the app is upgraded automatically without losing notes.
 
 To delete all data and start again: `flask --app notes_app init-db`.
+
+**Demo the session timeout quickly** (log out after 2 minutes instead of 30):
+
+```powershell
+$env:IDLE_TIMEOUT_MINUTES = "2"            # macOS/Linux: export IDLE_TIMEOUT_MINUTES=2
+flask --app notes_app run --debug
+```
 For a real deployment, set a secret key first: `SECRET_KEY=some-long-random-string`.
 
 ## How accounts work
@@ -110,6 +136,8 @@ For a real deployment, set a secret key first: `SECRET_KEY=some-long-random-stri
 | 404 (not 403) for another user's note | Does not even confirm that the note exists |
 | CSRF token in every form (`notes_app/csrf.py`) | Another website cannot submit forms using a logged-in user's cookie |
 | `HttpOnly` + `SameSite=Lax` session cookie | JavaScript cannot read the cookie; other sites cannot send it |
+| Inactivity timeout checked on the server | Even if JavaScript is off or edited, an idle session ends after 30 minutes |
+| Autosave and focus logging use the same CSRF token and ownership checks | JSON endpoints are as protected as normal forms |
 | Sort options and categories from fixed lists | User input never goes into SQL `ORDER BY` or invents new categories |
 | All SQL uses `?` placeholders | No SQL injection in any query |
 | Pin redirect only to our own paths | No "open redirect" to other websites |
@@ -139,9 +167,23 @@ session cookie flags, CSRF refusal, create/edit/delete, search, sorting, pinning
 categories and filters, the Trash (restore, purge, 30-day clean-up, privacy),
 login lockout, change password, delete account, export, the dashboard numbers (including a pure-Python test of
 `compute_dashboard`), the weekly goal, the safe redirect, the 404 page, and
-upgrading an old database.
+upgrading an old database. `tests/test_timers.py` covers time-zone conversion of due
+dates, deadline status, done/undo, the Tasks view, autosave (success, validation, CSRF,
+privacy), focus-session logging, the inactivity timeout and the Ctrl+K search API.
 
 ## Screenshots
+
+| Task countdown | Tasks view |
+|---|---|
+| ![Countdown](docs/screenshots/note-countdown.png) | ![Tasks](docs/screenshots/tasks.png) |
+
+| Focus timer | Command palette (Ctrl+K) |
+|---|---|
+| ![Focus timer](docs/screenshots/focus-panel.png) | ![Palette](docs/screenshots/palette.png) |
+
+| Session timeout warning | Autosave |
+|---|---|
+| ![Timeout](docs/screenshots/timeout.png) | ![Autosave](docs/screenshots/autosave.png) |
 
 | Login | Notes |
 |---|---|
@@ -174,8 +216,11 @@ notes_app/
   __init__.py     app factory, config, error pages
   db.py           SQLite connection, auto schema, init-db command
   schema.sql      users and notes tables
-  auth.py         register, login, logout, lockout, login_required, validation
-  notes.py        dashboard, notes CRUD, search, sort, filter, pin (owner-only)
+  auth.py         register, login, logout, lockout, inactivity timeout, validation
+  notes.py        dashboard, notes CRUD, search, sort, filter, pin, tasks,
+                  autosave and the Ctrl+K search API (owner-only)
+  deadlines.py    due dates: local time -> UTC, deadline status (pure Python)
+  focus.py        saves finished focus (Pomodoro) sessions
   account.py      settings: change password, export .zip, delete account
   stats.py        dashboard numbers (pure Python, easy to test)
   categories.py   the list of note categories
