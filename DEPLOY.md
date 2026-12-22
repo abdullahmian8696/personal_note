@@ -72,6 +72,8 @@ You need [Git](https://git-scm.com/download/win) installed and a GitHub account.
 
    os.environ["SECRET_KEY"] = "PASTE-YOUR-LONG-RANDOM-SECRET-HERE"
    os.environ["SESSION_COOKIE_SECURE"] = "1"   # cookie only sent over HTTPS
+   # optional: use Claude for the writing assistant (otherwise the built-in one is used)
+   # os.environ["ANTHROPIC_API_KEY"] = "PASTE-YOUR-KEY-HERE"
 
    from notes_app import create_app
    application = create_app()
@@ -80,6 +82,10 @@ You need [Git](https://git-scm.com/download/win) installed and a GitHub account.
 6. Click **Save**, go back to the Web tab and press the green **Reload** button.
 7. Open `https://YOUR-USERNAME.pythonanywhere.com`. The database is created
    automatically on the first visit.
+
+> Keys and secrets go only into this WSGI file on PythonAnywhere, never into the
+> code on GitHub. If the AI service can't be reached from the server, the
+> assistant automatically falls back to its built-in mode, so nothing breaks.
 
 ### Updating the live site later
 

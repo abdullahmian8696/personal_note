@@ -1,17 +1,19 @@
 # Notely — Personal Notes Web App (Flask)
 
 ![tests](https://github.com/abdullahmian8696/personal_note/actions/workflows/tests.yml/badge.svg)
-![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
-![tests](https://img.shields.io/badge/tests-69%20passed-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-93%25-brightgreen)
+![tests](https://img.shields.io/badge/tests-114%20passed-brightgreen)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 
 **Course:** SE307 Programming With Python (Instructor: Selma Güzel) — Topic SE307-80
 **Group:** Mian Muhamad Abdullah (260201602) · Taniya Rehman (260201603)
 
-A web app where every user keeps **private notes**. Users create an account, log in,
-and then write, categorise, search, sort, pin, edit and delete their own notes, and
-follow their writing habit on a personal dashboard. Nobody else can see or change
-their notes.
+A web app where every user keeps **private notes**, and a small personal knowledge
+manager around them. Users create an account, log in, and then write notes in
+Markdown, organise them with categories, tags, favourites and an archive, find them
+with ranked search, turn them into tasks, get reminders, lock private notes with an
+encrypted vault, and ask a writing assistant for summaries and study questions.
+Nobody else can see or change their notes.
 
 **Live demo:** _add your PythonAnywhere link here after deploying (see [DEPLOY.md](DEPLOY.md))_
 
@@ -20,6 +22,26 @@ their notes.
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Dashboard dark](docs/screenshots/dashboard-dark.png) |
 
 ## Features
+
+### New in version 6: knowledge management
+
+| Feature | What it does | Where |
+|---|---|---|
+| **Markdown editor** | Toolbar (headings, bold, italic, underline, lists, checklists, links, code, quotes, tables), Ctrl+B / I / U / K shortcuts, lists continue on Enter, **Write / Preview / Split** view, distraction-free mode, live word / character / reading-time count | `templates/notes/form.html`, `markdown_render.py` |
+| **Smart organisation** | Suggests a category, tags, a title and a priority from the note's text (keyword scoring + TF-IDF over your own notes). Nothing changes until you click *Apply* or *Accept all*. Tags, favourites, priority (None/Low/Medium/High) and an archive | `smart.py`, `tags.py` |
+| **Writing assistant** | Summarise, key points, fix grammar, improve writing, bullet points, structure, study questions, explain concepts, expand, suggest titles. Works on the selection or the whole note and shows a **preview** first (Replace / Insert below / Copy / Discard). Built-in Python mode works offline; set `ANTHROPIC_API_KEY` to use Claude instead | `assistant.py`, `writing.py` |
+| **Ranked search** | Results sorted by relevance (title > tags > content, all words > some words, recent and pinned first on ties), matches highlighted, related terms (search *backend* also finds *API*, *database*), `#tag` in the search box, "Did you mean …?", pagination (24 per page) | `search.py` |
+| **Version history** | The previous text is saved before every change (autosaves grouped per 10 minutes, max 50 per note). Compare any version line-by-line with the current one and restore it; the restore itself can be undone | `versions.py` |
+| **Note to tasks** | *Extract tasks* finds action items ("Tomorrow I need to complete the assignment, prepare the slides…") and shows them in a dialog where you tick, edit, prioritise and date them. Task lists with progress bar per note, plus a **Tasks** board (to do / completed + note deadlines) | `smart.py`, `tasks.py` |
+| **Locked notes** | Lock a note with a separate PIN. The text is **encrypted in the database** (Fernet = AES-128 + HMAC, key from the PIN with PBKDF2-SHA256, 300,000 rounds). The vault re-locks after 1–60 minutes without use; 5 wrong PINs block for 1 minute | `vault.py` |
+| **Server-side reminders** | One-off or repeating (daily / weekly / monthly) reminders per note, stored in the database. A bell shows due reminders on every page, with *snooze 10 min / 1 hour / tomorrow* and *done*. The browser checks every minute and can show a notification | `reminders.py` |
+| **Dashboard insights** | Overview strip (favourites, pinned, archived, locked, categories, tags), a 7-day / 6-month chart (notes created + tasks completed) where every bar opens those notes, recently edited / created tabs, most used tags, and plain-English insights ("You write most on Tuesdays") | `stats.py`, `dashboard.html` |
+| **Export & import** | Export one note or all notes as **PDF**, **Markdown** or **plain text**; import up to 20 `.md` / `.txt` files (checked for type, size, UTF-8 and binary content; tagged `#imported`) | `transfer.py` |
+
+All new pages work in dark mode and on phones, and every new route checks that the
+note, task, version or reminder belongs to the logged-in user (404 otherwise).
+
+### Earlier features
 
 **Notes (core)**
 - Create, view, edit and delete notes (title + content)
@@ -75,7 +97,10 @@ their notes.
   `.zip`, delete the account and all its notes (needs the password)
 
 **Quality**
-- 69 automated tests, 99% code coverage
+- 114 automated tests, 93% code coverage
+- Database indexes on every common lookup (notes by user and date, tags, versions,
+  tasks, reminders) and pagination, so lists stay fast with thousands of notes
+- An older database is upgraded automatically (new tables, columns and indexes)
 - CSRF protection on every form, hardened session cookie
 - GitHub Actions runs lint + tests on every push (Python 3.10, 3.12, 3.13)
 
@@ -101,6 +126,21 @@ $env:IDLE_TIMEOUT_MINUTES = "2"            # macOS/Linux: export IDLE_TIMEOUT_MI
 flask --app notes_app run --debug
 ```
 For a real deployment, set a secret key first: `SECRET_KEY=some-long-random-string`.
+
+### Optional settings (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SECRET_KEY` | dev key | Signs the session cookie. **Always set it in production.** |
+| `ANTHROPIC_API_KEY` | *(empty)* | If set, the writing assistant uses Claude. Without it, the built-in assistant is used. Never put the key in the code or on GitHub. |
+| `NOTELY_AI_MODEL` | `claude-haiku-5-5` | Which Claude model the assistant calls |
+| `AI_HOURLY_LIMIT` | `40` | Max AI requests per user per hour (after that, built-in mode) |
+| `VAULT_KDF_ITERATIONS` | `300000` | PBKDF2 rounds used to turn a vault PIN into a key |
+| `IDLE_TIMEOUT_MINUTES` | `30` | Log out after this much inactivity |
+
+Reminders are shown inside the app. To check them from a scheduled job (for example a
+PythonAnywhere task), run `flask --app notes_app due-reminders`: it prints how many
+reminders are due per user, never the note text.
 
 ## How accounts work
 
@@ -144,6 +184,13 @@ For a real deployment, set a secret key first: `SECRET_KEY=some-long-random-stri
 | Lock after 5 wrong passwords | Stops password guessing (brute force). Trade-off: the lock message shows the username exists, which is normal for this protection |
 | Current password needed for sensitive changes | Someone using a logged-in computer cannot take over or delete the account |
 | Secret key from an environment variable | The real key never goes into the code or GitHub |
+| Markdown is cleaned with an allow-list (`nh3`) after rendering | A note containing `<script>`, `onerror=` or `javascript:` links cannot run code in the browser |
+| Locked notes are encrypted, not just hidden | Even someone who copies the database file cannot read them. Their old versions are deleted when locking, because versions are not encrypted |
+| The vault key is kept in the session only while unlocked, encrypted with `SECRET_KEY`, and expires after the chosen idle time | The PIN itself is never stored (only its hash) |
+| Assistant results are previews | The AI never changes a note on its own; the user decides |
+| API key only from the environment, per-user hourly limit | No secret on GitHub; one user cannot run up the AI bill |
+| Upload checks (extension, 200 KB per file, 20 files, UTF-8, no NUL bytes) and a 5 MB request limit | Bad or huge files are refused with a clear message |
+| Search, export and the dashboard skip locked text | Encrypted content never leaks through another page |
 
 ## Deploying
 
@@ -171,11 +218,48 @@ upgrading an old database. `tests/test_timers.py` covers time-zone conversion of
 dates, deadline status, done/undo, the Tasks view, autosave (success, validation, CSRF,
 privacy), focus-session logging, the inactivity timeout and the Ctrl+K search API.
 
+Version 6 tests:
+- `tests/test_organize.py`: tags, favourites, archive, priority sort, Markdown
+  rendering and XSS cleaning, ranked and related search, "did you mean", `#tag` search,
+  pagination, version history (save, compare, restore, privacy)
+- `tests/test_smart.py`: suggestions, task extraction (including the example from the
+  project brief), task create / toggle / edit / delete and privacy, the assistant in
+  built-in mode, with Claude (mocked), falling back when the AI fails, and the hourly limit
+- `tests/test_vault_reminders.py`: the vault (no plain text in the database, PIN
+  needed, auto re-lock, wrong-PIN block, PIN change, privacy), reminders (due, snooze,
+  dismiss, monthly repeat, validation, privacy, CLI), export (PDF / MD / TXT, only own
+  notes, locked text never exported), import validation, the 5 MB limit, and upgrading
+  a version-5 database
+
 ## Screenshots
 
-| Task countdown | Tasks view |
+| Markdown editor (split view) + suggestions | Writing assistant |
 |---|---|
-| ![Countdown](docs/screenshots/note-countdown.png) | ![Tasks](docs/screenshots/tasks.png) |
+| ![Editor](docs/screenshots/editor.png) | ![Assistant](docs/screenshots/assistant.png) |
+
+| Note with tasks and reminders | Extract tasks |
+|---|---|
+| ![Note](docs/screenshots/view.png) | ![Extract tasks](docs/screenshots/extract-tasks.png) |
+
+| Ranked search with highlights | Reminder bell |
+|---|---|
+| ![Search](docs/screenshots/search.png) | ![Bell](docs/screenshots/reminder-bell.png) |
+
+| Version history | Compare versions |
+|---|---|
+| ![History](docs/screenshots/history.png) | ![Compare](docs/screenshots/compare.png) |
+
+| Locked note | Note (dark) | Mobile |
+|---|---|---|
+| ![Locked](docs/screenshots/locked-note.png) | ![Dark](docs/screenshots/note-dark.png) | ![Mobile](docs/screenshots/mobile-note.png) |
+
+| Reminders | Tasks board |
+|---|---|
+| ![Reminders](docs/screenshots/reminders.png) | ![Tasks](docs/screenshots/tasks.png) |
+
+| Task countdown | Settings (vault, import, export) |
+|---|---|
+| ![Countdown](docs/screenshots/note-countdown.png) | ![Settings](docs/screenshots/settings.png) |
 
 | Focus timer | Command palette (Ctrl+K) |
 |---|---|
@@ -189,9 +273,9 @@ privacy), focus-session logging, the inactivity timeout and the Ctrl+K search AP
 |---|---|
 | ![Login](docs/screenshots/login.png) | ![Notes](docs/screenshots/list.png) |
 
-| Settings | Trash |
+| Trash | |
 |---|---|
-| ![Settings](docs/screenshots/settings.png) | ![Trash](docs/screenshots/trash.png) |
+| ![Trash](docs/screenshots/trash.png) | |
 
 | Notes (dark) | Login lockout (dark) |
 |---|---|
@@ -215,14 +299,27 @@ privacy), focus-session logging, the inactivity timeout and the Ctrl+K search AP
 notes_app/
   __init__.py     app factory, config, error pages
   db.py           SQLite connection, auto schema, init-db command
-  schema.sql      users and notes tables
+  schema.sql      all tables (users, notes, tags, versions, tasks, reminders...)
   auth.py         register, login, logout, lockout, inactivity timeout, validation
   notes.py        dashboard, notes CRUD, search, sort, filter, pin, tasks,
                   autosave and the Ctrl+K search API (owner-only)
   deadlines.py    due dates: local time -> UTC, deadline status (pure Python)
   focus.py        saves finished focus (Pomodoro) sessions
   account.py      settings: change password, export .zip, delete account
-  stats.py        dashboard numbers (pure Python, easy to test)
+  stats.py        dashboard numbers, monthly chart, insights (pure Python)
+  common.py       shared helpers: ownership check, safe redirect, time zone
+  markdown_render.py  Markdown -> safe HTML (markdown + nh3 allow-list)
+  tags.py         tag parsing and storage
+  search.py       ranked search, related terms, highlights, "did you mean"
+  smart.py        suggestions (category, tags, title, priority) + task extraction
+  writing.py      the built-in writing assistant (plain Python)
+  assistant.py    assistant API: Claude if configured, else built-in
+  versions.py     version history, compare, restore
+  tasks.py        task items and the Tasks board
+  reminders.py    server-side reminders, bell, due-reminders command
+  vault.py        locked notes: PIN, encryption, auto re-lock
+  transfer.py     export (PDF / Markdown / text) and import
+  fonts/          DejaVu fonts for PDF export (Turkish characters work)
   categories.py   the list of note categories
   csrf.py         CSRF protection
   filters.py      date formatting for templates
@@ -234,4 +331,6 @@ wsgi.py           entry point for production servers
 DEPLOY.md         how to put it on GitHub and online (PythonAnywhere)
 ```
 
-**Tech:** Python 3.10+, Flask 3, SQLite (`sqlite3`, no ORM), Jinja2, pytest, ruff.
+**Tech:** Python 3.10+, Flask 3, SQLite (`sqlite3`, no ORM), Jinja2, Markdown + nh3,
+cryptography (Fernet), fpdf2, pytest, ruff. No JavaScript framework: the editor,
+charts and dialogs are plain JavaScript and CSS.
