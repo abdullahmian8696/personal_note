@@ -1,24 +1,20 @@
 """Account settings: change password, export notes, delete account."""
-import io
 import re
-import zipfile
-from datetime import datetime, timezone
 
 from flask import (
     Blueprint,
+    current_app,
     flash,
     g,
     redirect,
     render_template,
     request,
-    send_file,
     session,
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .auth import MIN_PASSWORD_LENGTH, login_required
-from .categories import CATEGORIES
 from .db import get_db
 
 bp = Blueprint("account", __name__, url_prefix="/account")
@@ -40,8 +36,12 @@ def settings():
         " FROM notes WHERE user_id = ?",
         (g.user["id"],),
     ).fetchone()
+    from .vault import MAX_PIN, MIN_PIN, count_locked, unlocked_key
     return render_template("account/settings.html", total=counts["total"],
-                           trash=counts["trash"] or 0, min_password=MIN_PASSWORD_LENGTH)
+                           trash=counts["trash"] or 0, min_password=MIN_PASSWORD_LENGTH,
+                           locked=count_locked(g.user["id"]), vault_open=unlocked_key() is not None,
+                           min_pin=MIN_PIN, max_pin=MAX_PIN, ai_enabled=bool(
+                               current_app.config.get("ANTHROPIC_API_KEY")))
 
 
 @bp.route("/password", methods=("POST",))
@@ -82,32 +82,21 @@ def _file_name(number: int, title: str) -> str:
 @bp.route("/export")
 @login_required
 def export_notes():
-    """Download all active notes as a .zip of text files (built in memory)."""
-    notes = get_db().execute(
-        "SELECT * FROM notes WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at, id",
-        (g.user["id"],),
-    ).fetchall()
+    """Download all active notes as a .zip of text files (same as Export -> TXT)."""
+    from .transfer import export_everything
+    return export_everything("txt")
 
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        for number, note in enumerate(notes, start=1):
-            text = (
-                f"{note['title']}\n"
-                f"{'=' * len(note['title'])}\n"
-                f"Category: {CATEGORIES.get(note['category'], note['category'])}\n"
-                f"Pinned:   {'yes' if note['pinned'] else 'no'}\n"
-                f"Due:      {note['due_at'] + ' UTC' if note['due_at'] else '-'}"
-                f"{' (done)' if note['completed_at'] else ''}\n"
-                f"Created:  {note['created_at']} UTC\n"
-                f"Updated:  {note['updated_at']} UTC\n\n"
-                f"{note['content']}\n"
-            )
-            zf.writestr(_file_name(number, note["title"]), text)
-    buffer.seek(0)
 
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    return send_file(buffer, mimetype="application/zip", as_attachment=True,
-                     download_name=f"notely-{g.user['username']}-{today}.zip")
+@bp.route("/preferences", methods=("POST",))
+@login_required
+def preferences():
+    """Notification preferences."""
+    notify = 1 if request.form.get("notify_browser") == "1" else 0
+    db = get_db()
+    db.execute("UPDATE users SET notify_browser = ? WHERE id = ?", (notify, g.user["id"]))
+    db.commit()
+    flash("Notification preferences saved.", "success")
+    return redirect(url_for("account.settings") + "#notifications")
 
 
 @bp.route("/delete", methods=("POST",))

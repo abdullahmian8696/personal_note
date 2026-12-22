@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Reminders{% endblock %}
+{% block page_title %}Reminders{% endblock %}
+{% block page_subtitle %}{{ due|length }} due · {{ upcoming|length }} upcoming{% endblock %}
+{% macro actions(r) -%}
+<div class="bell-actions">
+  {% for value, label in [('10', '10 min'), ('60', '1 hour'), ('tomorrow', 'Tomorrow 9:00')] %}
+  <form method="post" action="{{ url_for('reminders.snooze', reminder_id=r['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="for" value="{{ value }}">
+    <button class="chip-btn">Snooze {{ label }}</button>
+  </form>
+  {% endfor %}
+  <form method="post" action="{{ url_for('reminders.dismiss', reminder_id=r['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="chip-btn chip-btn-primary">{{ 'Done (next: ' ~ repeats[r['repeat']]|lower ~ ')' if r['repeat'] != 'none' else 'Dismiss' }}</button>
+  </form>
+</div>
+{%- endmacro %}
+{% block content %}
+<div class="dash-row tasks-layout">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Due now</h2><p class="muted">Reminders whose time has passed</p></div></div>
+    {% if due %}
+    <ul class="reminder-cards">
+      {% for r in due %}
+      <li class="reminder-card is-due">
+        <a href="{{ url_for('notes.view', note_id=r['note_id']) }}"><strong>{{ r['title'] }}</strong></a>
+        <small>Was due <time datetime="{{ r['remind_at']|iso_utc }}" data-relative>{{ r['remind_at']|nice_date }}</time> · {{ repeats[r['repeat']] }}</small>
+        {{ actions(r) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted small-empty">Nothing due. You’re all caught up.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><div><h2>Upcoming</h2><p class="muted">Add reminders from any note’s page</p></div>
+      <a class="link" href="{{ url_for('account.settings') }}#notifications">Notification settings</a></div>
+    {% if upcoming %}
+    <ul class="reminder-cards">
+      {% for r in upcoming %}
+      <li class="reminder-card">
+        <a href="{{ url_for('notes.view', note_id=r['note_id']) }}"><strong>{{ r['title'] }}</strong></a>
+        <small><time datetime="{{ r['remind_at']|iso_utc }}" data-absolute>{{ r['remind_at']|nice_date }}</time> · in
+          <span class="due" data-due="{{ r['remind_at']|iso_utc }}" data-done="0"><span data-due-text></span></span> · {{ repeats[r['repeat']] }}</small>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted small-empty">No upcoming reminders.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

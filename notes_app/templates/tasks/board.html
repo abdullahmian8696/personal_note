@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Tasks{% endblock %}
+{% block page_title %}Tasks{% endblock %}
+{% block page_subtitle %}{{ todo|length }} to do{% if overdue %} · {{ overdue }} overdue{% endif %} · {{ deadlines|length }} note deadline{{ '' if deadlines|length == 1 else 's' }}{% endblock %}
+{% macro task_row(t) -%}
+<li class="task-row{{ ' is-done' if t['done_at'] }}">
+  <form method="post" action="{{ url_for('tasks.toggle', task_id=t['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <button class="check{{ ' active' if t['done_at'] }}" aria-label="{{ 'Mark as not done' if t['done_at'] else 'Mark as done' }}: {{ t['text'] }}">{{ icon('circle-check' if t['done_at'] else 'circle', 18) }}</button>
+  </form>
+  <div class="task-main">
+    <span class="task-text">{{ t['text'] }}</span>
+    <span class="task-meta">
+      <a href="{{ url_for('notes.view', note_id=t['note_id']) }}#tasks">{{ icon('notes', 13) }} {{ t['note_title'] }}</a>
+      {% if t['priority'] %}<span><span class="prio prio-{{ t['priority'] }}"></span>{{ priorities[t['priority']] }}</span>{% endif %}
+      {% if t['due_at'] %}<span class="due" data-due="{{ t['due_at']|iso_utc }}" data-done="{{ 1 if t['done_at'] else 0 }}"><span data-due-text>Due {{ t['due_at']|nice_date }}</span></span>{% endif %}
+    </span>
+  </div>
+  <form method="post" action="{{ url_for('tasks.delete', task_id=t['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+    <button class="icon-btn danger" aria-label="Delete task: {{ t['text'] }}">{{ icon('x', 15) }}</button>
+  </form>
+</li>
+{%- endmacro %}
+{% block content %}
+<div class="dash-row tasks-layout">
+  <section class="panel">
+    <div class="panel-head">
+      <nav class="tabs" aria-label="Task filter">
+        <a class="tab{{ ' active' if show == 'todo' }}" href="{{ url_for('tasks.board') }}">To do <span class="count-pill">{{ todo|length }}</span></a>
+        <a class="tab{{ ' active' if show == 'done' }}" href="{{ url_for('tasks.board', show='done') }}">Completed <span class="count-pill">{{ done|length }}</span></a>
+      </nav>
+    </div>
+    {% set rows = todo if show == 'todo' else done %}
+    {% if rows %}
+    <ul class="task-list">{% for t in rows %}{{ task_row(t) }}{% endfor %}</ul>
+    {% else %}
+    <div class="mini-empty">
+      <p class="muted">{% if show == 'todo' %}Nothing to do. Open a note and click <strong>Extract tasks</strong> to turn it into action items.{% else %}No completed tasks yet.{% endif %}</p>
+    </div>
+    {% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><div><h2>Note deadlines</h2><p class="muted">Notes with a due date</p></div>
+      <a class="link" href="{{ url_for('notes.list_notes', tasks=1) }}">All {{ icon('right', 14) }}</a></div>
+    {% if deadlines %}
+    <ul class="deadlines">
+      {% for note in deadlines %}
+      <li class="deadline-row">
+        <a href="{{ url_for('notes.view', note_id=note['id']) }}" class="deadline-main">
+          <strong>{{ note['title'] }}</strong>
+          <small>Due <time datetime="{{ note['due_at']|iso_utc }}" data-absolute>{{ note['due_at']|nice_date }}</time></small>
+        </a>
+        <span class="due" data-due="{{ note['due_at']|iso_utc }}" data-done="0"><span data-due-text>Due</span></span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted small-empty">No open deadlines.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

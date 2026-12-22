@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}History · {{ note['title'] }}{% endblock %}
+{% block page_title %}Version history{% endblock %}
+{% block page_subtitle %}{{ note['title'] }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a class="back" href="{{ url_for('notes.view', note_id=note['id']) }}">{{ icon('back', 16) }} Back to note</a>
+  <div class="panel">
+    <div class="version current">
+      <span class="version-dot"></span>
+      <div class="version-main">
+        <strong>Current version</strong>
+        <small>Edited <time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></small>
+      </div>
+      <span class="badge">Current</span>
+    </div>
+    {% for v in versions %}
+    <div class="version">
+      <span class="version-dot"></span>
+      <div class="version-main">
+        <strong>{{ v['title'] }}</strong>
+        <small><time datetime="{{ v['created_at']|iso_utc }}" data-absolute>{{ v['created_at']|nice_date }}</time>
+          · {{ {'edit': 'before an edit', 'autosave': 'autosave', 'restore': 'before a restore'}.get(v['reason'], v['reason']) }}
+          · {{ (v['content']|plain).split()|length }} words</small>
+      </div>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('versions.compare', note_id=note['id'], version_id=v['id']) }}">Compare</a>
+    </div>
+    {% else %}
+    <p class="muted small-empty">{% if note['locked'] %}Locked notes don’t keep versions, because versions would store the text unencrypted.{% else %}No earlier versions yet. Each time you change this note, the previous text is saved here automatically.{% endif %}</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

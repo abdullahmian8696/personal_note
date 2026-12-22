@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}Compare · {{ note['title'] }}{% endblock %}
+{% block page_title %}Compare versions{% endblock %}
+{% block page_subtitle %}Saved <time datetime="{{ version['created_at']|iso_utc }}" data-absolute>{{ version['created_at']|nice_date }}</time> → current{% endblock %}
+{% block content %}
+<div class="narrow wide">
+  <a class="back" href="{{ url_for('versions.history', note_id=note['id']) }}">{{ icon('back', 16) }} All versions</a>
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>{{ version['title'] }}{% if version['title'] != note['title'] %} <span class="muted">→ {{ note['title'] }}</span>{% endif %}</h2>
+        <p class="muted"><span class="diff-add-count">+{{ added }} lines added</span> · <span class="diff-del-count">−{{ removed }} lines removed</span> since this version</p>
+      </div>
+      <form method="post" action="{{ url_for('versions.restore_version', note_id=note['id'], version_id=version['id']) }}"
+            data-confirm="Restore this version? The current text is saved in the history first, so you can undo it.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary">{{ icon('restore', 16) }} Restore this version</button>
+      </form>
+    </div>
+    <div class="diff" role="table" aria-label="Differences">
+      {% for kind, line in rows %}
+      <div class="diff-line diff-{{ kind }}" role="row"><span class="diff-sign" aria-hidden="true">{{ {'add': '+', 'del': '−', 'same': ' '}[kind] }}</span><span>{{ line or ' ' }}</span></div>
+      {% else %}
+      <p class="muted">The text is the same as the current version.</p>
+      {% endfor %}
+    </div>
+    <div class="diff-legend"><span class="diff-legend-del">Only in the old version</span><span class="diff-legend-add">Only in the current version</span></div>
+  </div>
+</div>
+{% endblock %}

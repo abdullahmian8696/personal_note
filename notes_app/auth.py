@@ -54,7 +54,8 @@ def load_logged_in_user() -> None:
         return
     session["last_seen"] = now
     g.user = get_db().execute(
-        "SELECT id, username, weekly_goal FROM users WHERE id = ?", (user_id,)
+        "SELECT id, username, weekly_goal, vault_hash, vault_salt, lock_minutes,"
+        " notify_browser, created_at FROM users WHERE id = ?", (user_id,)
     ).fetchone()
 
 

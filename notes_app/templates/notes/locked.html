@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% set inline_errors = true %}{# errors are shown inline by alerts() #}
+{% from '_alerts.html' import alerts %}
+{% block title %}Locked note{% endblock %}
+{% block page_title %}Locked note{% endblock %}
+{% block page_subtitle %}This note is encrypted{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a class="back" href="{{ url_for('notes.list_notes') }}">{{ icon('back', 16) }} All notes</a>
+  <div class="panel locked-panel">
+    <div class="locked-icon">{{ icon('lock', 30) }}</div>
+    <h2>{{ note['title'] }}</h2>
+    <p class="muted">The content is encrypted. Enter your vault PIN to read or edit it.
+      It stays open for {{ g.user['lock_minutes'] }} minutes of inactivity.</p>
+    {{ alerts() }}
+    <form method="post" action="{{ url_for('vault.unlock') }}" class="unlock-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <input type="password" name="pin" inputmode="numeric" autocomplete="off" autofocus
+             placeholder="Vault PIN" aria-label="Vault PIN" required>
+      <button class="btn btn-primary">{{ icon('unlock', 16) }} Unlock</button>
+    </form>
+    {% if not has_vault %}<p class="hint">No vault PIN is set for this account.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}
