@@ -1,0 +1,33 @@
+{# Reminder bell: the number of due reminders is calculated on the server for every page;
+   app.js refreshes it every minute from /reminders/due.json. #}
+<div class="bell" data-bell>
+  <button type="button" class="icon-pill" data-bell-toggle aria-haspopup="dialog" aria-expanded="false" title="Reminders">
+    {{ icon('bell', 18) }}<span class="bell-count" data-bell-count {% if not due_reminders %}hidden{% endif %}>{{ due_reminders|length }}</span>
+  </button>
+  <div class="bell-panel" data-bell-panel role="dialog" aria-label="Due reminders" hidden>
+    <div class="bell-head"><strong>Reminders</strong><a class="link" href="{{ url_for('reminders.overview') }}">All reminders</a></div>
+    <div data-bell-list>
+      {% for r in due_reminders %}
+      <div class="bell-item">
+        <a href="{{ url_for('notes.view', note_id=r['note_id']) }}" class="bell-title">{{ r['title'] }}</a>
+        <small>Due <time datetime="{{ r['remind_at']|iso_utc }}" data-relative>{{ r['remind_at']|nice_date }}</time>{% if r['repeat'] != 'none' %} · repeats {{ r['repeat'] }}{% endif %}</small>
+        <div class="bell-actions">
+          {% for value, label in [('10', '10 min'), ('60', '1 hour'), ('tomorrow', 'Tomorrow')] %}
+          <form method="post" action="{{ url_for('reminders.snooze', reminder_id=r['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="for" value="{{ value }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <button class="chip-btn">{{ label }}</button>
+          </form>
+          {% endfor %}
+          <form method="post" action="{{ url_for('reminders.dismiss', reminder_id=r['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+            <button class="chip-btn chip-btn-primary">Done</button>
+          </form>
+        </div>
+      </div>
+      {% else %}
+      <p class="bell-empty">Nothing due. You’re all caught up.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>

@@ -725,3 +725,410 @@ if (idleTimeout) {
     dialog.querySelector("[data-timeout-seconds]").textContent = Math.ceil(left / 1000);
   });
 }
+
+// ===========================================================================
+// v6: knowledge-management features
+// ===========================================================================
+
+// 20. Time zone: the server converts dates for charts and "today" with this --
+try {
+  document.cookie = `tz_offset=${new Date().getTimezoneOffset()}; path=/; max-age=31536000; SameSite=Lax`;
+} catch (e) { /* cookies blocked: the server falls back to UTC */ }
+document.querySelectorAll("input[type=datetime-local][data-utc]").forEach((input) => {
+  if (input.id !== "due_at") input.value = toLocalInput(new Date(input.dataset.utc));
+});
+// every form with a tz_offset field (tasks, reminders, extract) sends the offset
+document.querySelectorAll("form [data-tz-offset]").forEach((field) =>
+  field.form.addEventListener("submit", () => {
+    if (!field.value) {
+      const picked = field.form.querySelector("input[type=datetime-local]")?.value;
+      field.value = (picked ? new Date(picked) : new Date()).getTimezoneOffset();
+    }
+  }));
+
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fire = (el) => el.dispatchEvent(new Event("input", { bubbles: true }));
+
+// 21. Markdown editor: toolbar, shortcuts, Write / Preview / Split, focus mode
+const editor = document.querySelector("[data-editor]");
+const contentArea = document.getElementById("content");
+const editorForm = document.querySelector("[data-editor-form]");
+if (editor && contentArea) {
+  const panes = editor.querySelector("[data-panes]");
+  const preview = editor.querySelector("[data-preview]");
+
+  /** Wrap the selection (or a placeholder) with before/after text. */
+  function wrap(before, after = before, placeholder = "text") {
+    const { selectionStart: s, selectionEnd: e, value } = contentArea;
+    const chosen = value.slice(s, e) || placeholder;
+    contentArea.setRangeText(before + chosen + after, s, e, "end");
+    if (s === e) contentArea.setSelectionRange(s + before.length, s + before.length + chosen.length);
+    contentArea.focus(); fire(contentArea);
+  }
+  /** Add a prefix to every selected line ("- ", "1. ", "> "). */
+  function prefixLines(make) {
+    const { value } = contentArea;
+    const start = value.lastIndexOf("\n", contentArea.selectionStart - 1) + 1;
+    let end = value.indexOf("\n", contentArea.selectionEnd);
+    if (end === -1) end = value.length;
+    const lines = value.slice(start, end).split("\n").map((line, i) => make(i) + line);
+    contentArea.setRangeText(lines.join("\n"), start, end, "end");
+    contentArea.focus(); fire(contentArea);
+  }
+  function block(text) {
+    const s = contentArea.selectionStart;
+    const lead = s > 0 && contentArea.value[s - 1] !== "\n" ? "\n\n" : "";
+    contentArea.setRangeText(lead + text + "\n", s, contentArea.selectionEnd, "end");
+    contentArea.focus(); fire(contentArea);
+  }
+  const ACTIONS = {
+    h2: () => prefixLines(() => "## "),
+    bold: () => wrap("**"),
+    italic: () => wrap("*"),
+    underline: () => wrap("<u>", "</u>"),
+    ul: () => prefixLines(() => "- "),
+    ol: () => prefixLines((i) => `${i + 1}. `),
+    check: () => prefixLines(() => "- [ ] "),
+    link: () => {
+      const { selectionStart: s, selectionEnd: e, value } = contentArea;
+      const label = value.slice(s, e) || "link text";
+      contentArea.setRangeText(`[${label}](https://)`, s, e, "end");
+      const urlStart = s + label.length + 3;
+      contentArea.setSelectionRange(urlStart, urlStart + 8);
+      contentArea.focus(); fire(contentArea);
+    },
+    code: () => (contentArea.value.slice(contentArea.selectionStart, contentArea.selectionEnd).includes("\n")
+      ? wrap("```\n", "\n```", "code") : wrap("`", "`", "code")),
+    quote: () => prefixLines(() => "> "),
+    table: () => block("| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |"),
+  };
+  editor.querySelectorAll("[data-md]").forEach((btn) =>
+    btn.addEventListener("click", () => ACTIONS[btn.dataset.md]?.()));
+  contentArea.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const map = { b: "bold", i: "italic", u: "underline", k: "link" };
+    const action = map[event.key.toLowerCase()];
+    if (action) { event.preventDefault(); event.stopPropagation(); ACTIONS[action](); }
+  });
+  // continue lists when pressing Enter
+  contentArea.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const s = contentArea.selectionStart;
+    const lineStart = contentArea.value.lastIndexOf("\n", s - 1) + 1;
+    const line = contentArea.value.slice(lineStart, s);
+    const m = line.match(/^(\s*)([-*+] \[[ xX]\] |[-*+] |(\d+)\. )/);
+    if (!m) return;
+    event.preventDefault();
+    if (line.trim() === m[2].trim()) {                       // empty item: end the list
+      contentArea.setRangeText("", lineStart, s, "end");
+    } else {
+      const next = m[3] ? `${Number(m[3]) + 1}. ` : m[2].replace(/\[[xX]\]/, "[ ]");
+      contentArea.setRangeText(`\n${m[1]}${next}`, s, contentArea.selectionEnd, "end");
+    }
+    fire(contentArea);
+  });
+
+  // preview from the server (same Markdown + sanitiser as the saved note)
+  let previewTimer = 0;
+  let lastPreview = null;
+  async function renderPreview() {
+    if (panes.dataset.panes === "write") return;
+    if (contentArea.value === lastPreview) return;
+    lastPreview = contentArea.value;
+    const { ok, json } = await postForm(editorForm.dataset.previewUrl, { content: contentArea.value });
+    preview.innerHTML = ok ? (json.html || '<p class="muted">Nothing to preview yet.</p>')
+                           : '<p class="muted">Preview is unavailable right now.</p>';
+  }
+  contentArea.addEventListener("input", () => { clearTimeout(previewTimer); previewTimer = setTimeout(renderPreview, 350); });
+  editor.querySelectorAll("[data-view]").forEach((tab) => tab.addEventListener("click", () => {
+    panes.dataset.panes = tab.dataset.view;
+    editor.querySelectorAll("[data-view]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+    store.set("notely-editor-view", tab.dataset.view);
+    lastPreview = null;
+    renderPreview();
+    if (tab.dataset.view !== "preview") contentArea.focus();
+  }));
+  const savedView = store.get("notely-editor-view");
+  if (savedView && savedView !== "write" && !(savedView === "split" && innerWidth < 900)) {
+    editor.querySelector(`[data-view="${savedView}"]`)?.click();
+  }
+
+  // live statistics: words, characters, reading time
+  const stats = editor.querySelector("[data-stats]");
+  const updateStats = () => {
+    const text = contentArea.value;
+    const words = (text.replace(/[#>*_`\-[\]()|]/g, " ").match(/\S+/g) || []).length;
+    const minutes = Math.max(1, Math.round(words / 200));
+    const max = Number(stats.dataset.max || 0);
+    stats.textContent = `${words.toLocaleString()} word${words === 1 ? "" : "s"} · ${text.length.toLocaleString()}${max ? ` / ${max.toLocaleString()}` : ""} characters · ${words ? `${minutes} min read` : "0 min read"}`;
+    stats.classList.toggle("over", max && text.length > max * 0.95);
+  };
+  if (stats) { contentArea.addEventListener("input", updateStats); updateStats(); }
+
+  // distraction-free mode
+  const focusBtn = editor.querySelector("[data-writing-mode]");
+  const setFocusMode = (on) => {
+    document.body.classList.toggle("writing-mode", on);
+    focusBtn.setAttribute("aria-pressed", String(on));
+    if (on) contentArea.focus();
+  };
+  focusBtn?.addEventListener("click", () => setFocusMode(!document.body.classList.contains("writing-mode")));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.body.classList.contains("writing-mode")) setFocusMode(false);
+  });
+}
+
+// 22. Smart suggestions (category, tags, title, priority) --------------------
+const suggestBox = document.querySelector("[data-suggest]");
+if (suggestBox && editorForm) {
+  const box = suggestBox.querySelector("[data-suggest-box]");
+  const items = suggestBox.querySelector("[data-suggest-items]");
+  const runBtn = suggestBox.querySelector("[data-suggest-run]");
+  let current = [];
+  const titleInput = editorForm.elements.title;
+  const tagsInput = editorForm.elements.tags;
+  const setRadio = (name, value) => {
+    const radio = editorForm.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (radio) { radio.checked = true; radio.dispatchEvent(new Event("change", { bubbles: true })); fire(radio); }
+  };
+  const addTags = (tags) => {
+    const have = tagsInput.value.split(/[,\s#]+/).filter(Boolean);
+    const lower = have.map((t) => t.toLowerCase());
+    tags.forEach((t) => { if (!lower.includes(t.toLowerCase())) have.push(t); });
+    tagsInput.value = have.join(", ");
+    fire(tagsInput);
+  };
+  function render(data) {
+    current = [];
+    if (data.category) current.push({ label: "Category", value: data.category_label, why: data.category_reason, apply: () => setRadio("category", data.category) });
+    if (data.tags?.length) current.push({ label: "Tags", value: data.tags.map((t) => `#${t}`).join(" "), why: "Keywords that stand out in this note", apply: () => addTags(data.tags) });
+    if (data.title && data.title !== titleInput.value.trim()) current.push({ label: "Title", value: data.title, why: titleInput.value.trim() ? "A shorter title from the content" : "Your note has no title yet", apply: () => { titleInput.value = data.title; fire(titleInput); } });
+    if (data.priority) current.push({ label: "Priority", value: data.priority_label, why: data.priority_reason, apply: () => setRadio("priority", data.priority) });
+    items.innerHTML = current.length ? "" : '<p class="muted">No suggestions. This note already looks organised.</p>';
+    current.forEach((s, i) => {
+      const row = document.createElement("div");
+      row.className = "suggest-item";
+      row.innerHTML = `<div><small>${escapeHtml(s.label)}</small><strong>${escapeHtml(s.value)}</strong>${s.why ? `<span class="muted">${escapeHtml(s.why)}</span>` : ""}</div>
+        <button type="button" class="btn btn-secondary btn-sm" data-i="${i}">Apply</button>`;
+      row.querySelector("button").addEventListener("click", (e) => {
+        s.apply(); s.done = true; e.target.textContent = "Applied ✓"; e.target.disabled = true;
+      });
+      items.appendChild(row);
+    });
+    suggestBox.querySelector("[data-suggest-all]").hidden = current.length < 2;
+    box.hidden = false;
+  }
+  runBtn.addEventListener("click", async () => {
+    runBtn.disabled = true;
+    const { ok, json } = await postForm(editorForm.dataset.suggestUrl,
+      { title: titleInput.value, content: contentArea?.value || "" });
+    runBtn.disabled = false;
+    if (!ok) { showToast(json.error || "Couldn’t get suggestions right now.", "info", "sparkles"); return; }
+    render(json);
+  });
+  suggestBox.querySelector("[data-suggest-all]").addEventListener("click", () => {
+    current.filter((s) => !s.done).forEach((s) => s.apply());
+    box.hidden = true;
+    showToast("Suggestions applied. Remember to save.", "success", "sparkles");
+  });
+  suggestBox.querySelector("[data-suggest-close]").addEventListener("click", () => { box.hidden = true; });
+}
+
+// 23. AI assistant drawer ----------------------------------------------------
+const assistant = document.querySelector("[data-assistant]");
+if (assistant && contentArea) {
+  const resultBox = assistant.querySelector("[data-assistant-result]");
+  const previewBox = assistant.querySelector("[data-assistant-preview]");
+  const scope = assistant.querySelector("[data-assistant-scope]");
+  const empty = assistant.querySelector("[data-assistant-empty]");
+  let range = null;
+  let result = "";
+  const selection = () => {
+    const { selectionStart: s, selectionEnd: e } = contentArea;
+    return e > s ? { s, e } : null;
+  };
+  const describeScope = () => {
+    range = selection();
+    scope.textContent = range ? `Working on the selected text (${(range.e - range.s).toLocaleString()} characters)` : "Working on the whole note";
+  };
+  const open = () => { assistant.hidden = false; document.body.classList.add("assistant-open"); describeScope(); };
+  const close = () => { assistant.hidden = true; document.body.classList.remove("assistant-open"); };
+  document.querySelectorAll("[data-assistant-open]").forEach((b) => b.addEventListener("click", () => (assistant.hidden ? open() : close())));
+  assistant.querySelector("[data-assistant-close]").addEventListener("click", close);
+  contentArea.addEventListener("select", () => { if (!assistant.hidden) describeScope(); });
+  contentArea.addEventListener("mouseup", () => { if (!assistant.hidden) describeScope(); });
+  contentArea.addEventListener("keyup", () => { if (!assistant.hidden) describeScope(); });
+
+  assistant.querySelectorAll("[data-assist]").forEach((btn) => btn.addEventListener("click", async () => {
+    describeScope();
+    const text = range ? contentArea.value.slice(range.s, range.e) : contentArea.value;
+    if (!text.trim()) { showToast("Write something first, then ask the assistant.", "info", "sparkles"); return; }
+    assistant.querySelectorAll("[data-assist]").forEach((b) => { b.disabled = true; });
+    btn.classList.add("loading");
+    const { ok, json } = await postForm(assistant.dataset.url,
+      { action: btn.dataset.assist, text, title: editorForm?.elements.title?.value || "" });
+    assistant.querySelectorAll("[data-assist]").forEach((b) => { b.disabled = false; });
+    btn.classList.remove("loading");
+    if (!ok) { showToast(json.error || "The assistant couldn’t answer right now.", "error", "sparkles"); return; }
+    result = json.result;
+    assistant.querySelector("[data-assistant-label]").textContent = json.label;
+    assistant.querySelector("[data-assistant-mode]").textContent = json.mode === "claude" ? "Claude" : "Built-in";
+    const note = assistant.querySelector("[data-assistant-note]");
+    note.textContent = json.note || ""; note.hidden = !json.note;
+    const rendered = await postForm(editorForm.dataset.previewUrl, { content: result });
+    previewBox.innerHTML = rendered.ok ? rendered.json.html : `<pre>${escapeHtml(result)}</pre>`;
+    resultBox.hidden = false; empty.hidden = true;
+  }));
+  assistant.querySelectorAll("[data-apply]").forEach((btn) => btn.addEventListener("click", async () => {
+    const how = btn.dataset.apply;
+    if (how === "copy") {
+      try { await navigator.clipboard.writeText(result); showToast("Copied to the clipboard.", "success", "check"); }
+      catch (e) { showToast("Copy isn’t allowed here. Select the text and copy it instead.", "info"); }
+      return;
+    }
+    if (how === "replace") {
+      const { s, e } = range || { s: 0, e: contentArea.value.length };
+      contentArea.setRangeText(result, s, e, "select");
+    } else if (how === "insert") {
+      const at = range ? range.e : contentArea.value.length;
+      contentArea.setRangeText(`\n\n${result}\n`, at, at, "select");
+    }
+    if (how !== "discard") { fire(contentArea); showToast(how === "replace" ? "Text replaced. Ctrl+Z undoes it." : "Added below.", "success", "sparkles"); }
+    resultBox.hidden = true; empty.hidden = false; result = "";
+    describeScope();
+  }));
+}
+
+// 24. Note page: extract tasks dialog --------------------------------------
+const extractBtn = document.querySelector("[data-extract-tasks]");
+const extractDialog = document.getElementById("extract-dialog");
+if (extractBtn && extractDialog) {
+  const list = extractDialog.querySelector("[data-extract-list]");
+  const emptyMsg = extractDialog.querySelector("[data-extract-empty]");
+  const submit = extractDialog.querySelector("[data-extract-submit]");
+  const hintDate = (hint) => {
+    if (!hint) return "";
+    const d = new Date();
+    const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+    if (hint === "today") d.setHours(18, 0, 0, 0);
+    else if (hint === "tomorrow") { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+    else if (hint === "next week") { d.setDate(d.getDate() + 7); d.setHours(9, 0, 0, 0); }
+    else if (days.includes(hint)) {
+      const diff = (days.indexOf(hint) - d.getDay() + 7) % 7 || 7;
+      d.setDate(d.getDate() + diff); d.setHours(9, 0, 0, 0);
+    } else return "";
+    return toLocalInput(d);
+  };
+  extractBtn.addEventListener("click", async () => {
+    extractBtn.disabled = true;
+    const { ok, json, status } = await postForm(extractBtn.dataset.url, {});
+    extractBtn.disabled = false;
+    if (!ok) { showToast(status === 403 ? "Unlock the note first." : "Couldn’t read tasks from this note.", "error"); return; }
+    list.innerHTML = "";
+    json.tasks.forEach((task) => {
+      const row = document.createElement("div");
+      row.className = "extract-row";
+      row.innerHTML = `
+        <input type="checkbox" checked aria-label="Include this task">
+        <input name="text" maxlength="200" value="${escapeHtml(task.text)}" aria-label="Task">
+        <select name="priority" aria-label="Priority">
+          ${["None", "Low", "Medium", "High"].map((p, i) => `<option value="${i}" ${i === task.priority ? "selected" : ""}>${p}</option>`).join("")}
+        </select>
+        <input type="datetime-local" name="due_at" value="${hintDate(task.due_hint)}" aria-label="Due date">`;
+      const box = row.querySelector("input[type=checkbox]");
+      box.addEventListener("change", () => {
+        row.classList.toggle("off", !box.checked);
+        row.querySelectorAll("[name]").forEach((f) => { f.disabled = !box.checked; });
+        submit.disabled = !list.querySelector("input[type=checkbox]:checked");
+      });
+      list.appendChild(row);
+    });
+    emptyMsg.hidden = json.tasks.length > 0;
+    submit.disabled = json.tasks.length === 0;
+    extractDialog.showModal();
+  });
+}
+
+// 25. Small menus (export menu) ---------------------------------------------
+document.querySelectorAll("[data-menu]").forEach((menu) => {
+  const toggle = menu.querySelector("[data-menu-toggle]");
+  const panel = menu.querySelector("[data-menu-panel]");
+  const set = (open) => { panel.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); };
+  toggle.addEventListener("click", (e) => { e.stopPropagation(); set(panel.hidden); });
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) set(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
+});
+
+// 26. Reminder bell: toggle + poll the server every minute ------------------
+const bell = document.querySelector("[data-bell]");
+if (bell) {
+  const toggle = bell.querySelector("[data-bell-toggle]");
+  const panel = bell.querySelector("[data-bell-panel]");
+  const count = bell.querySelector("[data-bell-count]");
+  const set = (open) => { panel.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); };
+  toggle.addEventListener("click", (e) => { e.stopPropagation(); set(panel.hidden); });
+  document.addEventListener("click", (e) => { if (!bell.contains(e.target)) set(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") set(false); });
+
+  const SEEN = "notely-seen-reminders";
+  const seen = new Set((() => { try { return JSON.parse(sessionStorage.getItem(SEEN) || "[]"); } catch (e) { return []; } })());
+  const remember = () => { try { sessionStorage.setItem(SEEN, JSON.stringify([...seen].slice(-200))); } catch (e) { /* ignore */ } };
+  async function poll(first = false) {
+    if (!config.remindersUrl || document.hidden) return;
+    try {
+      const r = await fetch(config.remindersUrl, { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (!r.ok) return;
+      const data = await r.json();
+      count.textContent = data.count; count.hidden = !data.count;
+      const fresh = data.reminders.filter((rem) => !seen.has(`${rem.id}-${rem.remind_at}`));
+      fresh.forEach((rem) => {
+        seen.add(`${rem.id}-${rem.remind_at}`);
+        if (first) return;                                     // page load already shows the bell count
+        showToast(`Reminder: “${rem.title}”`, "info", "bell");
+        if (data.notify && "Notification" in window && Notification.permission === "granted") {
+          const n = new Notification("Notely reminder", { body: rem.title, tag: `reminder-${rem.id}` });
+          n.onclick = () => { window.focus(); window.location.href = rem.url; };
+        }
+      });
+      if (!first && fresh.length && panel.hidden) bell.classList.add("ring");
+      setTimeout(() => bell.classList.remove("ring"), 1500);
+      remember();
+    } catch (e) { /* offline: try again next minute */ }
+  }
+  poll(true);
+  setInterval(poll, 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+}
+
+// 27. Dashboard: week / month chart and recent tabs ---------------------------
+function segmented(selector, attr, onSwitch) {
+  document.querySelectorAll(`[${selector}]`).forEach((btn) => btn.addEventListener("click", () => {
+    const group = btn.closest("[role=tablist]");
+    group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+    document.querySelectorAll(`[${attr}]`).forEach((el) => { el.hidden = el.getAttribute(attr) !== btn.getAttribute(selector); });
+    onSwitch?.(btn.getAttribute(selector));
+  }));
+}
+segmented("data-chart-tab", "data-chart", (which) => {
+  const caption = document.querySelector("[data-chart-caption]");
+  if (caption) caption.textContent = which === "week" ? "Notes created in the last 7 days · click a bar to see them"
+                                                      : "Notes created and tasks completed per month · click a bar";
+  const legend = document.querySelector("[data-chart-legend]");
+  if (legend) legend.hidden = which === "week";
+});
+segmented("data-recent-tab", "data-recent");
+
+// 28. Import: show chosen file names ----------------------------------------
+document.querySelectorAll("[data-dropzone]").forEach((zone) => {
+  const input = zone.querySelector("input[type=file]");
+  const text = zone.querySelector("[data-dropzone-text]");
+  const show = () => {
+    const n = input.files.length;
+    text.textContent = n ? (n === 1 ? input.files[0].name : `${n} files selected`) : "Drop files here or choose files";
+    zone.classList.toggle("has-files", n > 0);
+  };
+  input.addEventListener("change", show);
+  ["dragenter", "dragover"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach((t) => zone.addEventListener(t, () => zone.classList.remove("drag")));
+  zone.addEventListener("drop", (e) => { e.preventDefault(); input.files = e.dataTransfer.files; show(); });
+});

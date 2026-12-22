@@ -1,72 +1,138 @@
 {% extends 'base.html' %}
+{% set inline_errors = true %}{# errors are shown inline by alerts() #}
 {% from '_alerts.html' import alerts %}
 {% set back_url = url_for('notes.view', note_id=note['id']) if note else url_for('notes.list_notes') %}
 {% set selected = request.form.get('category', note['category'] if note else 'personal') %}
+{% set selected_priority = request.form.get('priority', note['priority'] if note else 0)|int %}
 {# The deadline is stored in UTC. The input shows it in the user's local time
    (app.js converts it); without JavaScript the UTC time is shown. #}
 {% set due_utc = note['due_at']|iso_utc if note and note['due_at'] else '' %}
 {% block title %}{{ 'Edit note' if note else 'New note' }}{% endblock %}
 {% block page_title %}{{ 'Edit note' if note else 'New note' }}{% endblock %}
-{% block page_subtitle %}{{ 'Update your note and save the changes.' if note else 'Capture an idea before it disappears.' }}{% endblock %}
+{% block page_subtitle %}{{ 'Markdown supported · changes save automatically' if note else 'Markdown supported · a draft is kept in this browser' }}{% endblock %}
+{% block page_actions %}
+<button type="button" class="btn btn-secondary" data-assistant-open>{{ icon('sparkles', 16) }}<span>Assistant</span></button>
+{% endblock %}
 {% block content %}
-<div class="narrow">
-  <a class="back" href="{{ back_url }}">{{ icon('back', 16) }} Back</a>
-  {% if not note %}
-  <div class="draft-banner" data-draft-banner hidden>
-    {{ icon('cloud', 18) }}<span>You have an unsaved draft from <strong data-draft-time>earlier</strong>.</span>
-    <button type="button" class="btn btn-secondary btn-sm" data-draft-restore>Restore draft</button>
-    <button type="button" class="btn btn-ghost btn-sm" data-draft-discard>Discard</button>
-  </div>
-  {% endif %}
-  <form method="post" class="panel form" novalidate data-warn-unsaved
-        {% if note %}data-autosave-url="{{ url_for('notes.autosave', note_id=note['id']) }}"{% else %}data-draft-key="notely-draft-new"{% endif %}>
-    <input type="hidden" name="tz_offset" data-tz-offset>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {{ alerts() }}
-    <div class="field">
-      <label for="title">Title</label>
-      <input name="title" id="title" maxlength="{{ max_title }}" autofocus placeholder="Give your note a title"
-             value="{{ request.form.get('title', note['title'] if note else '') }}">
+<div class="editor-layout">
+  <div class="editor-main">
+    <a class="back" href="{{ back_url }}">{{ icon('back', 16) }} Back</a>
+    {% if not note %}
+    <div class="draft-banner" data-draft-banner hidden>
+      {{ icon('cloud', 18) }}<span>You have an unsaved draft from <strong data-draft-time>earlier</strong>.</span>
+      <button type="button" class="btn btn-secondary btn-sm" data-draft-restore>Restore draft</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-draft-discard>Discard</button>
     </div>
-    <fieldset class="field">
-      <legend>Category</legend>
-      <div class="chip-picker">
-        {% for key, label in categories.items() %}
-        <label class="chip-option">
-          <input type="radio" name="category" value="{{ key }}" {{ 'checked' if selected == key }}>
-          <span><span class="dot dot-{{ key }}"></span>{{ label }}</span>
-        </label>
-        {% endfor %}
+    {% endif %}
+    <form method="post" class="panel form note-form" novalidate data-warn-unsaved data-editor-form
+          data-preview-url="{{ url_for('notes.preview') }}" data-suggest-url="{{ url_for('notes.suggestions') }}"
+          {% if note %}data-autosave-url="{{ url_for('notes.autosave', note_id=note['id']) }}"{% else %}data-draft-key="notely-draft-new"{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="tz_offset" data-tz-offset>
+      {{ alerts() }}
+      <div class="field">
+        <label for="title">Title</label>
+        <input name="title" id="title" maxlength="{{ max_title }}" autofocus placeholder="Give your note a title"
+               value="{{ request.form.get('title', note['title'] if note else '') }}">
       </div>
-    </fieldset>
-    <div class="field">
-      <label for="due_at">Due date <span class="optional">optional</span></label>
-      <div class="due-picker">
-        <input type="datetime-local" id="due_at" name="due_at"
-               value="{{ request.form.get('due_at', due_utc[:16]) }}"
-               {% if due_utc and not request.form %}data-utc="{{ due_utc }}"{% endif %}>
-        <div class="due-presets" role="group" aria-label="Quick deadlines">
-          <button type="button" class="preset" data-due-preset="today">Today 18:00</button>
-          <button type="button" class="preset" data-due-preset="tomorrow">Tomorrow 09:00</button>
-          <button type="button" class="preset" data-due-preset="week">In 1 week</button>
-          <button type="button" class="preset preset-clear" data-due-preset="clear">No deadline</button>
+
+      {# ---------- Markdown editor ---------- #}
+      <div class="field editor" data-editor>
+        <div class="editor-bar">
+          <div class="editor-tabs" role="tablist" aria-label="Editor view">
+            <button type="button" role="tab" data-view="write" aria-selected="true">Write</button>
+            <button type="button" role="tab" data-view="preview" aria-selected="false">Preview</button>
+            <button type="button" role="tab" data-view="split" aria-selected="false" class="hide-mobile">Split</button>
+          </div>
+          <div class="toolbar" role="toolbar" aria-label="Formatting">
+            {% for action, ic, label in [('h2', 'heading', 'Heading'), ('bold', 'bold', 'Bold (Ctrl+B)'), ('italic', 'italic', 'Italic (Ctrl+I)'), ('underline', 'underline', 'Underline (Ctrl+U)'), ('ul', 'list', 'Bullet list'), ('ol', 'list-ordered', 'Numbered list'), ('check', 'checklist', 'Checklist'), ('link', 'link', 'Link (Ctrl+K in editor)'), ('code', 'code', 'Code block'), ('quote', 'quote', 'Quote'), ('table', 'table', 'Table')] %}
+            <button type="button" class="tool" data-md="{{ action }}" title="{{ label }}" aria-label="{{ label }}">{{ icon(ic, 16) }}</button>
+            {% endfor %}
+            <span class="tool-sep"></span>
+            <button type="button" class="tool" data-writing-mode title="Distraction-free mode (Esc to exit)" aria-label="Distraction-free mode">{{ icon('maximize', 16) }}</button>
+          </div>
+        </div>
+        <div class="editor-panes" data-panes="write">
+          <textarea name="content" id="content" rows="16" maxlength="{{ max_content }}"
+                    placeholder="Start writing… Markdown works: # heading, **bold**, - list, [link](https://…)"
+                    data-counter="content-count" aria-label="Content">{{ request.form.get('content', content) }}</textarea>
+          <div class="preview markdown" data-preview aria-live="polite"></div>
+        </div>
+        <div class="editor-foot">
+          <small class="hint" id="content-count" data-max="{{ max_content }}" data-stats></small>
+          <small class="hint">Markdown: <code>**bold**</code> <code># heading</code> <code>- list</code> <code>&lt;u&gt;underline&lt;/u&gt;</code></small>
         </div>
       </div>
-      <small class="hint">A due date turns the note into a task with a live countdown and a reminder.</small>
-    </div>
-    <div class="field">
-      <label for="content">Content</label>
-      <textarea name="content" id="content" rows="12" maxlength="{{ max_content }}" placeholder="Start writing…"
-                data-counter="content-count">{{ request.form.get('content', note['content'] if note else '') }}</textarea>
-      <small class="hint counter" id="content-count" data-max="{{ max_content }}"></small>
-    </div>
-    <div class="actions">
-      <span class="save-status" data-save-status aria-live="polite">
-        {% if note %}{{ icon('cloud', 15) }}<span>Autosave on</span>{% else %}{{ icon('cloud', 15) }}<span>Draft saved in this browser</span>{% endif %}
-      </span>
-      <a class="btn btn-ghost" href="{{ back_url }}">Cancel</a>
-      <button class="btn btn-primary">{{ icon('tick', 16) }} {{ 'Save changes' if note else 'Create note' }}</button>
-    </div>
-  </form>
+
+      <div class="form-grid">
+        <fieldset class="field">
+          <legend>Category</legend>
+          <div class="chip-picker">
+            {% for key, label in categories.items() %}
+            <label class="chip-option">
+              <input type="radio" name="category" value="{{ key }}" {{ 'checked' if selected == key }}>
+              <span><span class="dot dot-{{ key }}"></span>{{ label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Priority</legend>
+          <div class="chip-picker">
+            {% for value, label in priorities.items() %}
+            <label class="chip-option">
+              <input type="radio" name="priority" value="{{ value }}" {{ 'checked' if selected_priority == value }}>
+              <span>{% if value %}<span class="prio prio-{{ value }}"></span>{% endif %}{{ label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="field">
+        <label for="tags">Tags <span class="optional">optional · separate with commas</span></label>
+        <input name="tags" id="tags" list="tag-list" autocomplete="off" placeholder="e.g. python, exam, flask"
+               value="{{ request.form.get('tags', note_tags|join(', ')) }}">
+        <datalist id="tag-list">{% for t in all_tags %}<option value="{{ t }}">{% endfor %}</datalist>
+      </div>
+
+      <div class="field">
+        <label for="due_at">Due date <span class="optional">optional</span></label>
+        <div class="due-picker">
+          <input type="datetime-local" id="due_at" name="due_at"
+                 value="{{ request.form.get('due_at', due_utc[:16]) }}"
+                 {% if due_utc and not request.form %}data-utc="{{ due_utc }}"{% endif %}>
+          <div class="due-presets" role="group" aria-label="Quick deadlines">
+            <button type="button" class="preset" data-due-preset="today">Today 18:00</button>
+            <button type="button" class="preset" data-due-preset="tomorrow">Tomorrow 09:00</button>
+            <button type="button" class="preset" data-due-preset="week">In 1 week</button>
+            <button type="button" class="preset preset-clear" data-due-preset="clear">No deadline</button>
+          </div>
+        </div>
+      </div>
+
+      {# ---------- Smart suggestions (never applied automatically) ---------- #}
+      <div class="suggest" data-suggest>
+        <button type="button" class="btn btn-secondary btn-sm" data-suggest-run>{{ icon('sparkles', 15) }} Suggest category, tags &amp; title</button>
+        <div class="suggest-box" data-suggest-box hidden>
+          <div class="suggest-head"><strong>Suggestions</strong><span class="muted">Accept what fits. Nothing changes until you click.</span></div>
+          <div class="suggest-items" data-suggest-items></div>
+          <div class="suggest-foot">
+            <button type="button" class="btn btn-primary btn-sm" data-suggest-all>Accept all</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-suggest-close>Dismiss</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <span class="save-status" data-save-status aria-live="polite">
+          {% if note %}{{ icon('cloud', 15) }}<span>Autosave on</span>{% else %}{{ icon('cloud', 15) }}<span>Draft saved in this browser</span>{% endif %}
+        </span>
+        <a class="btn btn-ghost" href="{{ back_url }}">Cancel</a>
+        <button class="btn btn-primary">{{ icon('tick', 16) }} {{ 'Save changes' if note else 'Create note' }}</button>
+      </div>
+    </form>
+  </div>
+  {% include '_assistant.html' %}
 </div>
 {% endblock %}

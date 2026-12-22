@@ -1,0 +1,26 @@
+{# AI assistant side panel. Works on the selected text, or the whole note if nothing is
+   selected. The result is only a PREVIEW until the user clicks Replace / Insert. #}
+<aside class="assistant" data-assistant data-url="{{ url_for('assistant.run') }}" aria-label="AI assistant" hidden>
+  <div class="assistant-head">
+    <div><strong>{{ icon('sparkles', 16) }} Assistant</strong>
+      <small class="muted" data-assistant-scope>Works on the whole note, or on selected text</small></div>
+    <button type="button" class="icon-btn" data-assistant-close aria-label="Close assistant">{{ icon('x', 18) }}</button>
+  </div>
+  <div class="assistant-actions">
+    {% for key, label in [('summarize', 'Summarise'), ('key_points', 'Key points'), ('grammar', 'Fix grammar'), ('improve', 'Improve writing'), ('bullets', 'Bullet points'), ('structure', 'Structure note'), ('questions', 'Study questions'), ('explain', 'Explain concepts'), ('expand', 'Expand'), ('titles', 'Suggest titles')] %}
+    <button type="button" class="assist-btn" data-assist="{{ key }}">{{ label }}</button>
+    {% endfor %}
+  </div>
+  <div class="assistant-result" data-assistant-result hidden>
+    <div class="assistant-result-head"><strong data-assistant-label></strong><span class="badge" data-assistant-mode></span></div>
+    <p class="hint" data-assistant-note hidden></p>
+    <div class="assistant-preview markdown" data-assistant-preview></div>
+    <div class="assistant-apply">
+      <button type="button" class="btn btn-primary btn-sm" data-apply="replace">Replace</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-apply="insert">Insert below</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-apply="copy">{{ icon('copy', 14) }} Copy</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-apply="discard">Discard</button>
+    </div>
+  </div>
+  <p class="assistant-empty" data-assistant-empty>Pick an action. You’ll see a preview first, and your text only changes if you click <strong>Replace</strong> or <strong>Insert</strong>.</p>
+</aside>

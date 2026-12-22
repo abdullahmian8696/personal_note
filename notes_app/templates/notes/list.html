@@ -1,29 +1,34 @@
 {% extends 'base.html' %}
+{% set inline_errors = true %}{# errors are shown inline by alerts() #}
 {% from '_alerts.html' import alerts %}
 {% from '_deadline.html' import deadline_chip %}
 {% block title %}{{ heading }}{% endblock %}
 {% block page_title %}{{ heading }}{% endblock %}
-{% block page_subtitle %}{{ notes|length }} note{{ '' if notes|length == 1 else 's' }}{% if q %} matching “{{ q }}”{% endif %}{% endblock %}
+{% block page_subtitle %}{{ total }} note{{ '' if total == 1 else 's' }}{% if q %} matching “{{ q }}”{% endif %}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}{% endblock %}
 {% block page_actions %}<a class="btn btn-primary" href="{{ url_for('notes.create') }}">{{ icon('plus') }}<span>New note</span></a>{% endblock %}
+{% macro page_url(n) -%}{{ url_for('notes.list_notes', **dict(request.args, page=n)) }}{%- endmacro %}
 {% block content %}
 {{ alerts() }}
 
 <div class="filters">
   <nav class="tabs" aria-label="Filter notes">
-    <a class="tab{{ ' active' if not category and not pinned_only and not tasks_only }}" href="{{ url_for('notes.list_notes', q=q or None) }}">All</a>
-    <a class="tab{{ ' active' if tasks_only }}" href="{{ url_for('notes.list_notes', tasks=1, q=q or None) }}">{{ icon('tasks', 14) }} Tasks</a>
-    <a class="tab{{ ' active' if pinned_only }}" href="{{ url_for('notes.list_notes', pinned=1, q=q or None, sort=sort) }}">{{ icon('pin', 14) }} Pinned</a>
+    <a class="tab{{ ' active' if not category and not pinned_only and not tasks_only and not filters.favorites and not filters.archived and not filters.tag }}" href="{{ url_for('notes.list_notes', q=q or None) }}">All</a>
+    <a class="tab{{ ' active' if filters.favorites }}" href="{{ url_for('notes.list_notes', favorites=1, q=q or None) }}">{{ icon('star', 14) }} Favourites</a>
+    <a class="tab{{ ' active' if pinned_only }}" href="{{ url_for('notes.list_notes', pinned=1, q=q or None) }}">{{ icon('pin', 14) }} Pinned</a>
+    <a class="tab{{ ' active' if tasks_only }}" href="{{ url_for('notes.list_notes', tasks=1, q=q or None) }}">{{ icon('tasks', 14) }} Deadlines</a>
     {% for key, label in categories.items() %}
-      <a class="tab{{ ' active' if category == key }}" href="{{ url_for('notes.list_notes', category=key, q=q or None, sort=sort) }}"><span class="dot dot-{{ key }}"></span>{{ label }}</a>
+      <a class="tab{{ ' active' if category == key }}" href="{{ url_for('notes.list_notes', category=key, q=q or None) }}"><span class="dot dot-{{ key }}"></span>{{ label }}</a>
     {% endfor %}
+    <a class="tab{{ ' active' if filters.archived }}" href="{{ url_for('notes.list_notes', archived=1, q=q or None) }}">{{ icon('archive', 14) }} Archive</a>
   </nav>
   <form method="get" class="sort-form" role="search">
-    {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
-    {% if pinned_only %}<input type="hidden" name="pinned" value="1">{% endif %}
-    {% if tasks_only %}<input type="hidden" name="tasks" value="1">{% endif %}
+    {% for key in ['category', 'pinned', 'tasks', 'favorites', 'archived', 'tag', 'day', 'month'] %}
+      {% if request.args.get(key) %}<input type="hidden" name="{{ key }}" value="{{ request.args.get(key) }}">{% endif %}
+    {% endfor %}
     <div class="list-search">
       {{ icon('search', 16) }}
-      <input name="q" value="{{ q }}" placeholder="Search…" aria-label="Search notes">
+      <input name="q" value="{{ q }}" placeholder="Search… try #tag" aria-label="Search notes" list="search-suggestions" data-suggest-search>
+      <datalist id="search-suggestions"></datalist>
     </div>
     <label for="sort" class="sr-only">Sort notes</label>
     <select name="sort" id="sort" onchange="this.form.submit()">
@@ -31,17 +36,28 @@
         <option value="{{ key }}" {{ 'selected' if key == sort }}>{{ option[0] }}</option>
       {% endfor %}
     </select>
-    <noscript><button class="btn btn-secondary btn-sm">Sort</button></noscript>
+    <noscript><button class="btn btn-secondary btn-sm">Go</button></noscript>
   </form>
 </div>
+
+{% if filters.tag %}
+<p class="filter-note">{{ icon('tag', 14) }} Showing notes tagged <strong>#{{ filters.tag }}</strong> · <a href="{{ url_for('notes.list_notes') }}">clear</a></p>
+{% endif %}
+{% if q and notes %}
+<p class="filter-note">{{ icon('sparkles', 14) }} Sorted by relevance. Related terms are matched too (e.g. “backend” also finds “API” and “database”).</p>
+{% endif %}
 
 {% if notes %}
   <div class="grid">
   {% for note in notes %}
-    <article class="note-card{{ ' is-pinned' if note['pinned'] }}{{ ' is-done' if note['completed_at'] }}">
+    {% set m = matches.get(note['id']) %}
+    {% set ntags = tags_map.get(note['id'], []) %}
+    <article class="note-card{{ ' is-pinned' if note['pinned'] }}{{ ' is-done' if note['completed_at'] }}{{ ' is-locked' if note['locked'] }}">
       <div class="note-card-top">
         <div class="chips">
           <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
+          {% if note['priority'] >= 2 %}<span class="chip chip-prio-{{ note['priority'] }}"><span class="prio prio-{{ note['priority'] }}"></span>{{ priorities[note['priority']] }}</span>{% endif %}
+          {% if note['locked'] %}<span class="chip chip-locked">{{ icon('lock', 12) }} Locked</span>{% endif %}
           {{ deadline_chip(note) }}
         </div>
         {% if note['due_at'] %}
@@ -52,6 +68,12 @@
                   aria-label="{{ 'Mark as not done' if note['completed_at'] else 'Mark as done' }}: {{ note['title'] }}">{{ icon('circle-check' if note['completed_at'] else 'circle', 18) }}</button>
         </form>
         {% endif %}
+        <form action="{{ url_for('notes.toggle_favorite', note_id=note['id']) }}" method="post" class="fav-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ request.full_path }}">
+          <button class="star{{ ' active' if note['favorite'] }}" title="{{ 'Remove from favourites' if note['favorite'] else 'Add to favourites' }}"
+                  aria-label="{{ 'Remove from favourites' if note['favorite'] else 'Add to favourites' }}: {{ note['title'] }}">{{ icon('star', 16) }}</button>
+        </form>
         <form action="{{ url_for('notes.toggle_pin', note_id=note['id']) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="next" value="{{ request.full_path }}">
@@ -60,22 +82,42 @@
         </form>
       </div>
       <a class="note-link" href="{{ url_for('notes.view', note_id=note['id']) }}">
+        {% if m %}
+        <h2>{{ highlight(note['title'], m.terms + m.related) }}</h2>
+        <p class="snippet">{{ snippet(note, m.terms + m.related) }}</p>
+        {% if m.related %}<p class="related">Related: {{ m.related|join(', ') }}</p>{% endif %}
+        {% else %}
         <h2>{{ note['title'] }}</h2>
-        <p>{{ note['content'][:220] }}{% if note['content']|length > 220 %}…{% endif %}</p>
+        <p>{% if note['locked'] %}🔒 Locked note. Enter your vault PIN to read it.{% else %}{% set plain = note['content']|plain %}{{ plain[:220] }}{% if plain|length > 220 %}…{% endif %}{% endif %}</p>
+        {% endif %}
       </a>
+      {% if ntags %}<div class="tag-row">{% for t in ntags[:4] %}<a class="tag" href="{{ url_for('notes.list_notes', tag=t) }}">#{{ t }}</a>{% endfor %}{% if ntags|length > 4 %}<span class="tag tag-more">+{{ ntags|length - 4 }}</span>{% endif %}</div>{% endif %}
       <div class="note-meta">
         <span>{{ icon('clock', 14) }} <time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></span>
-        <span>{{ icon('words', 14) }} {{ word_count(note['content']) }} words</span>
+        {% if not note['locked'] %}<span>{{ icon('words', 14) }} {{ word_count(note['content']|plain) }} words</span>{% endif %}
       </div>
     </article>
   {% endfor %}
   </div>
-{% elif q or category or pinned_only or tasks_only %}
+
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    {% if page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ page_url(page - 1) }}">{{ icon('back', 15) }} Previous</a>{% else %}<span></span>{% endif %}
+    <span class="pager-info">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn btn-secondary btn-sm" href="{{ page_url(page + 1) }}">Next {{ icon('right', 15) }}</a>{% else %}<span></span>{% endif %}
+  </nav>
+  {% endif %}
+{% elif q or category or pinned_only or tasks_only or filters.favorites or filters.archived or filters.tag or filters.day or filters.month %}
   <div class="empty">
     <div class="empty-icon">{{ icon('search', 26) }}</div>
     <h2>No matches</h2>
     <p class="muted">
-      {% if q %}No notes contain “{{ q }}” here.{% elif tasks_only %}No tasks yet. Add a due date to a note to turn it into a task with a countdown.{% elif pinned_only %}You haven’t pinned any notes yet. Pin a note to keep it on top.{% else %}No notes in this category yet.{% endif %}
+      {% if q %}No notes contain “{{ q }}” here.{% if suggestion %} Did you mean <a href="{{ url_for('notes.list_notes', q=suggestion) }}"><strong>{{ suggestion }}</strong></a>?{% endif %}
+      {% elif tasks_only %}No tasks yet. Add a due date to a note to turn it into a task with a countdown.
+      {% elif pinned_only %}You haven’t pinned any notes yet. Pin a note to keep it on top.
+      {% elif filters.favorites %}No favourites yet. Click the ☆ on a note to add it here.
+      {% elif filters.archived %}The archive is empty. Archive notes you want to keep but not see every day.
+      {% else %}No notes here yet.{% endif %}
     </p>
     <a class="btn btn-secondary" href="{{ url_for('notes.list_notes') }}">Show all notes</a>
   </div>
@@ -83,7 +125,7 @@
   <div class="empty">
     <div class="empty-icon">{{ icon('logo', 26) }}</div>
     <h2>No notes yet</h2>
-    <p class="muted">Write down ideas, to-dos or anything you want to remember.</p>
+    <p class="muted">Write down ideas, to-dos or anything you want to remember, or import Markdown files in Settings.</p>
     <a class="btn btn-primary" href="{{ url_for('notes.create') }}">{{ icon('plus') }} Create your first note</a>
   </div>
 {% endif %}

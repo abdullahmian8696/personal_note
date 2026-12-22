@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% set inline_errors = true %}{# errors are shown inline by alerts() #}
 {% from '_alerts.html' import alerts %}
 {% from '_deadline.html' import deadline_chip %}
 {% block title %}Dashboard{% endblock %}
@@ -39,29 +40,55 @@
   </div>
 </section>
 
+{# ---------- Overview strip ---------- #}
+<section class="overview" aria-label="Overview">
+  {% for key, label, ic, url in [('favorites', 'Favourites', 'star', url_for('notes.list_notes', favorites=1)), ('pinned', 'Pinned', 'pin', url_for('notes.list_notes', pinned=1)), ('archived', 'Archived', 'archive', url_for('notes.list_notes', archived=1)), ('locked', 'Locked', 'lock', url_for('account.settings') ~ '#vault'), ('categories', 'Categories used', 'folder', url_for('notes.list_notes')), ('tags', 'Tags', 'tag', url_for('notes.list_notes'))] %}
+  <a class="overview-item" href="{{ url }}">{{ icon(ic, 16) }}<strong data-stat="{{ key }}">{{ overview[key] }}</strong><span>{{ label }}</span></a>
+  {% endfor %}
+</section>
+
 <section class="dash-row">
   {# ---------- Activity bar chart ---------- #}
   <div class="panel">
     <div class="panel-head">
       <div>
         <h2>Writing activity</h2>
-        <p class="muted">Notes created in the last 7 days</p>
+        <p class="muted" data-chart-caption>Notes created in the last 7 days · click a bar to see them</p>
       </div>
-      <span class="pill">{{ stats.this_week }} this week</span>
+      <div class="seg" role="tablist" aria-label="Chart period">
+        <button type="button" role="tab" aria-selected="true" data-chart-tab="week">7 days</button>
+        <button type="button" role="tab" aria-selected="false" data-chart-tab="month">6 months</button>
+      </div>
     </div>
-    <div class="chart" role="img" aria-label="Bar chart of notes created per day: {% for d in stats.week %}{{ d.label }} {{ d.count }}{{ ', ' if not loop.last }}{% endfor %}">
+    <div class="chart" data-chart="week" role="img" aria-label="Bar chart of notes created per day: {% for d in stats.week %}{{ d.label }} {{ d.count }}{{ ', ' if not loop.last }}{% endfor %}">
       <div class="chart-grid" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       {% for day in stats.week %}
-      <div class="bar-col">
+      <a class="bar-col" href="{{ url_for('notes.list_notes', day=day.date.isoformat()) }}" aria-label="{{ day.count }} notes on {{ day.date.strftime('%A') }}">
         <div class="bar-track">
           <div class="bar{{ ' today' if loop.last }}{{ ' zero' if day.count == 0 }}" style="--h: {{ [day.percent, 4]|max }}%">
             <span class="bar-tip">{{ day.count }} note{{ '' if day.count == 1 else 's' }}</span>
           </div>
         </div>
         <span class="bar-label{{ ' today' if loop.last }}">{{ 'Today' if loop.last else day.label }}</span>
-      </div>
+      </a>
       {% endfor %}
     </div>
+    <div class="chart chart-stacked" data-chart="month" hidden role="img" aria-label="Notes created and tasks completed per month: {% for m in months %}{{ m.label }} {{ m.created }} notes, {{ m.done }} tasks{{ '; ' if not loop.last }}{% endfor %}">
+      <div class="chart-grid" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      {% for m in months %}
+      <a class="bar-col" href="{{ url_for('notes.list_notes', month=m.key) }}" aria-label="{{ m.label }}: {{ m.created }} notes, {{ m.done }} tasks done">
+        <div class="bar-track">
+          <div class="bar-stack" style="--h: {{ [m.percent, 4]|max }}%">
+            <span class="bar-tip">{{ m.created }} notes · {{ m.done }} tasks done</span>
+            <span class="seg-done" style="flex: {{ m.done }}"></span>
+            <span class="seg-created{{ ' zero' if m.created + m.done == 0 }}" style="flex: {{ m.created if m.created + m.done else 1 }}"></span>
+          </div>
+        </div>
+        <span class="bar-label{{ ' today' if loop.last }}">{{ m.label }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    <div class="chart-legend" data-chart-legend hidden><span class="lg-created">Notes created</span><span class="lg-done">Tasks completed</span></div>
   </div>
 
   {# ---------- Weekly goal ring ---------- #}
@@ -178,37 +205,61 @@
     </ul>
   </div>
 
-  {# ---------- Recent notes ---------- #}
+  {# ---------- Recent notes (edited / created) ---------- #}
   <div class="panel">
     <div class="panel-head">
-      <div>
-        <h2>Recent notes</h2>
-        <p class="muted">Last edited</p>
+      <div class="seg" role="tablist" aria-label="Recent notes">
+        <button type="button" role="tab" aria-selected="true" data-recent-tab="edited">Recently edited</button>
+        <button type="button" role="tab" aria-selected="false" data-recent-tab="created">Recently created</button>
       </div>
       <a class="link" href="{{ url_for('notes.list_notes') }}">View all {{ icon('right', 14) }}</a>
     </div>
-    {% if recent %}
-    <ul class="recent">
-      {% for note in recent %}
+    {% for key, rows, column in [('edited', recent, 'updated_at'), ('created', created, 'created_at')] %}
+    {% if rows %}
+    <ul class="recent" data-recent="{{ key }}" {% if key == 'created' %}hidden{% endif %}>
+      {% for note in rows %}
       <li>
         <a href="{{ url_for('notes.view', note_id=note['id']) }}">
-          <span class="recent-icon cat-{{ note['category'] }}">{{ icon('notes', 16) }}</span>
+          <span class="recent-icon cat-{{ note['category'] }}">{{ icon('lock' if note['locked'] else 'notes', 16) }}</span>
           <span class="recent-main">
             <strong>{{ note['title'] }}</strong>
-            <small><time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></small>
+            <small>{{ 'Edited' if key == 'edited' else 'Created' }} <time datetime="{{ note[column]|iso_utc }}" data-relative>{{ note[column]|nice_date }}</time></small>
           </span>
+          {% if note['favorite'] %}<span class="recent-pin" title="Favourite">{{ icon('star', 14) }}</span>{% endif %}
           {% if note['pinned'] %}<span class="recent-pin" title="Pinned">{{ icon('pin', 14) }}</span>{% endif %}
           <span class="chip chip-{{ note['category'] }}">{{ note['category']|capitalize }}</span>
         </a>
       </li>
       {% endfor %}
     </ul>
-    {% else %}
+    {% elif key == 'edited' %}
     <div class="mini-empty">
       <p class="muted">No notes yet. Your recent notes will appear here.</p>
       <a class="btn btn-primary btn-sm" href="{{ url_for('notes.create') }}">{{ icon('plus', 16) }} Write your first note</a>
     </div>
     {% endif %}
+    {% endfor %}
+  </div>
+</section>
+
+{# ---------- Insights + top tags ---------- #}
+<section class="dash-row dash-row-b">
+  <div class="panel">
+    <div class="panel-head"><div><h2>Insights</h2><p class="muted">What your numbers say</p></div><span class="stat-icon">{{ icon('sparkles', 18) }}</span></div>
+    {% if insights %}
+    <ul class="insights">{% for line in insights %}<li>{{ icon('up', 15) }}<span>{{ line }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted small-empty">Write a few notes and complete some tasks. Insights appear here.</p>{% endif %}
+  </div>
+  <div class="panel">
+    <div class="panel-head"><div><h2>Most used tags</h2><p class="muted">Click a tag to see its notes</p></div><span class="stat-icon">{{ icon('tag', 18) }}</span></div>
+    {% if top_tags %}
+    <div class="tag-cloud">
+      {% set peak = top_tags[0][1] %}
+      {% for name, count in top_tags %}
+      <a class="tag tag-lg" href="{{ url_for('notes.list_notes', tag=name) }}" style="--weight: {{ (0.85 + 0.45 * count / peak)|round(2) }}">#{{ name }} <span>{{ count }}</span></a>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted small-empty">No tags yet. Add tags to notes (or accept the suggested ones) to organise them.</p>{% endif %}
   </div>
 </section>
 {% endblock %}

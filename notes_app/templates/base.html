@@ -25,6 +25,9 @@
   {% set current_category = request.args.get('category') %}
   {% set pinned_view = request.args.get('pinned') == '1' %}
   {% set tasks_view = request.args.get('tasks') == '1' %}
+  {% set fav_view = request.args.get('favorites') == '1' %}
+  {% set archive_view = request.args.get('archived') == '1' %}
+  {% set tag_view = request.args.get('tag') %}
   <div class="app">
     {% if g.user %}
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
@@ -42,10 +45,14 @@
         <p class="nav-title">Menu</p>
         <a href="{{ url_for('notes.dashboard') }}" class="nav-link{{ ' active' if endpoint == 'notes.dashboard' }}" title="Dashboard">
           {{ icon('grid') }}<span class="label">Dashboard</span></a>
-        <a href="{{ url_for('notes.list_notes') }}" class="nav-link{{ ' active' if endpoint in ['notes.list_notes', 'notes.view', 'notes.edit'] and not current_category and not pinned_view and not tasks_view }}" title="All notes">
+        <a href="{{ url_for('notes.list_notes') }}" class="nav-link{{ ' active' if endpoint in ['notes.list_notes', 'notes.view', 'notes.edit', 'versions.history', 'versions.compare'] and not (current_category or pinned_view or tasks_view or fav_view or archive_view or tag_view) }}" title="All notes">
           {{ icon('notes') }}<span class="label">All notes</span><span class="count">{{ sidebar.total }}</span></a>
-        <a href="{{ url_for('notes.list_notes', tasks=1) }}" class="nav-link{{ ' active' if tasks_view }}" title="Tasks">
+        <a href="{{ url_for('tasks.board') }}" class="nav-link{{ ' active' if endpoint == 'tasks.board' or tasks_view }}" title="Tasks">
           {{ icon('tasks') }}<span class="label">Tasks</span>{% if sidebar.overdue %}<span class="count count-alert" title="{{ sidebar.overdue }} overdue">{{ sidebar.overdue }}</span>{% endif %}<span class="count">{{ sidebar.tasks }}</span></a>
+        <a href="{{ url_for('reminders.overview') }}" class="nav-link{{ ' active' if endpoint == 'reminders.overview' }}" title="Reminders">
+          {{ icon('bell') }}<span class="label">Reminders</span>{% if due_reminders %}<span class="count count-alert">{{ due_reminders|length }}</span>{% endif %}</a>
+        <a href="{{ url_for('notes.list_notes', favorites=1) }}" class="nav-link{{ ' active' if fav_view }}" title="Favourites">
+          {{ icon('star') }}<span class="label">Favourites</span><span class="count">{{ sidebar.favorites }}</span></a>
         <a href="{{ url_for('notes.list_notes', pinned=1) }}" class="nav-link{{ ' active' if pinned_view }}" title="Pinned">
           {{ icon('pin') }}<span class="label">Pinned</span><span class="count">{{ sidebar.pinned }}</span></a>
 
@@ -55,7 +62,18 @@
           <span class="dot dot-{{ key }}"></span><span class="label">{{ label }}</span><span class="count">{{ count }}</span></a>
         {% endfor %}
 
+        {% if sidebar.tags %}
+        <p class="nav-title">Tags</p>
+        <div class="nav-tags label">
+          {% for name, count in sidebar.tags %}
+          <a href="{{ url_for('notes.list_notes', tag=name) }}" class="tag{{ ' active' if tag_view == name }}" title="{{ count }} note{{ '' if count == 1 else 's' }}">#{{ name }}</a>
+          {% endfor %}
+        </div>
+        {% endif %}
+
         <p class="nav-title">Account</p>
+        <a href="{{ url_for('notes.list_notes', archived=1) }}" class="nav-link{{ ' active' if archive_view }}" title="Archive">
+          {{ icon('archive') }}<span class="label">Archive</span>{% if sidebar.archived %}<span class="count">{{ sidebar.archived }}</span>{% endif %}</a>
         <a href="{{ url_for('notes.trash') }}" class="nav-link{{ ' active' if endpoint == 'notes.trash' }}" title="Trash">
           {{ icon('trash') }}<span class="label">Trash</span>{% if sidebar.trash %}<span class="count">{{ sidebar.trash }}</span>{% endif %}</a>
         <a href="{{ url_for('account.settings') }}" class="nav-link{{ ' active' if endpoint == 'account.settings' }}" title="Settings">
@@ -93,6 +111,7 @@
         <a class="palette-trigger" href="{{ url_for('notes.list_notes') }}" data-palette-open>
           {{ icon('search', 16) }}<span>Search or jump to…</span><kbd>Ctrl K</kbd>
         </a>
+        {% include '_bell.html' %}
         {% include '_focus.html' %}
         {% endif %}
         <div class="topbar-actions">{% block page_actions %}{% endblock %}</div>
@@ -110,10 +129,10 @@
   {% set messages = get_flashed_messages(with_categories=true) %}
   {# Success / info messages float in the corner; errors are shown inside the page (see _alerts.html). #}
   <div class="toasts" aria-live="polite">
-    {% for category, message in messages if category != 'error' %}
-      {% set kind = 'success' if category == 'success' else 'info' %}
+    {% for category, message in messages if category != 'error' or not inline_errors|default(false) %}
+      {% set kind = category if category in ('success', 'error') else 'info' %}
       <div class="toast toast-{{ kind }}" role="status">
-        {{ icon('check' if kind == 'success' else 'info') }}
+        {{ icon({'success': 'check', 'error': 'alert'}.get(kind, 'info')) }}
         <span>{{ message }}</span>
         <button class="toast-close" aria-label="Dismiss">{{ icon('x', 16) }}</button>
       </div>

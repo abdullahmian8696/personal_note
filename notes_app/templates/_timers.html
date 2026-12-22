@@ -3,7 +3,8 @@
      data-idle-timeout="{{ config.IDLE_TIMEOUT_MINUTES * 60 }}"
      data-ping-url="{{ url_for('auth.ping') }}"
      data-focus-url="{{ url_for('focus.log_session') }}"
-     data-search-url="{{ url_for('notes.search_json') }}"></div>
+     data-search-url="{{ url_for('notes.search_json') }}"
+     data-reminders-url="{{ url_for('reminders.due_json') }}"></div>
 
 {# Hidden form used to log out when the inactivity countdown reaches zero. #}
 <form id="timeout-logout" method="post" action="{{ url_for('auth.logout') }}" hidden>
@@ -42,20 +43,26 @@
   {"label": "New note", "hint": "Create a note", "icon": "plus", "url": "{{ url_for('notes.create') }}"},
   {"label": "Dashboard", "hint": "Go to", "icon": "grid", "url": "{{ url_for('notes.dashboard') }}"},
   {"label": "All notes", "hint": "Go to", "icon": "notes", "url": "{{ url_for('notes.list_notes') }}"},
-  {"label": "Tasks", "hint": "Go to · notes with a due date", "icon": "tasks", "url": "{{ url_for('notes.list_notes', tasks=1) }}"},
+  {"label": "Tasks", "hint": "Go to · to-do items and deadlines", "icon": "tasks", "url": "{{ url_for('tasks.board') }}"},
+  {"label": "Reminders", "hint": "Go to", "icon": "bell", "url": "{{ url_for('reminders.overview') }}"},
+  {"label": "Favourites", "hint": "Go to", "icon": "star", "url": "{{ url_for('notes.list_notes', favorites=1) }}"},
+  {"label": "Archive", "hint": "Go to", "icon": "archive", "url": "{{ url_for('notes.list_notes', archived=1) }}"},
+  {"label": "Import notes", "hint": "Upload .md or .txt files", "icon": "upload", "url": "{{ url_for('account.settings') }}#import"},
+  {"label": "Export all as PDF", "hint": "Download", "icon": "download", "url": "{{ url_for('transfer.export_all', format='pdf') }}"},
+  {"label": "Export all as Markdown", "hint": "Download", "icon": "download", "url": "{{ url_for('transfer.export_all', format='md') }}"},
   {"label": "Pinned notes", "hint": "Go to", "icon": "pin", "url": "{{ url_for('notes.list_notes', pinned=1) }}"},
   {% for key, label, _count in sidebar.categories %}{"label": "{{ label }} notes", "hint": "Category", "icon": "folder", "url": "{{ url_for('notes.list_notes', category=key) }}"},
   {% endfor %}{"label": "Trash", "hint": "Go to", "icon": "trash", "url": "{{ url_for('notes.trash') }}"},
   {"label": "Settings", "hint": "Go to", "icon": "settings", "url": "{{ url_for('account.settings') }}"},
   {"label": "Start focus timer", "hint": "Timer", "icon": "timer", "url": "js:focus"},
   {"label": "Toggle dark mode", "hint": "Appearance", "icon": "moon", "url": "js:theme"},
-  {"label": "Export notes (.zip)", "hint": "Download", "icon": "download", "url": "{{ url_for('account.export_notes') }}"}
+  {"label": "Lock notes now", "hint": "Locked notes", "icon": "lock", "url": "{{ url_for('account.settings') }}#vault"}
 ]
 </script>
 
 {# Icon sprites the palette copies into its result rows. #}
 <template id="palette-icons">
-  {% for name in ['plus', 'grid', 'notes', 'tasks', 'pin', 'folder', 'trash', 'settings', 'timer', 'moon', 'download', 'search', 'arrow-right'] %}
+  {% for name in ['plus', 'grid', 'notes', 'tasks', 'pin', 'folder', 'trash', 'settings', 'timer', 'moon', 'download', 'search', 'arrow-right', 'bell', 'star', 'archive', 'upload', 'lock'] %}
   <span data-icon="{{ name }}">{{ icon(name, 16) }}</span>
   {% endfor %}
 </template>

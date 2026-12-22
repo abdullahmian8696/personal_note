@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% set inline_errors = true %}{# errors are shown inline by alerts() #}
 {% from '_alerts.html' import alerts %}
 {% block title %}Settings{% endblock %}
 {% block page_title %}Settings{% endblock %}
@@ -12,12 +13,17 @@
     <span class="avatar avatar-lg" aria-hidden="true">{{ g.user['username'][0]|upper }}</span>
     <div>
       <h2>{{ g.user['username'] }}</h2>
-      <p class="muted">{{ total - trash }} active note{{ '' if total - trash == 1 else 's' }} · {{ trash }} in Trash · weekly goal {{ g.user['weekly_goal'] }}</p>
+      <p class="muted">{% if g.user['created_at'] %}Member since <time datetime="{{ g.user['created_at']|iso_utc }}" data-absolute>{{ g.user['created_at']|nice_date }}</time> · {% endif %}{{ total - trash }} active note{{ '' if total - trash == 1 else 's' }} · {{ trash }} in Trash · {{ locked }} locked · weekly goal {{ g.user['weekly_goal'] }}</p>
     </div>
   </section>
 
+  <nav class="settings-nav" aria-label="Settings sections">
+    <a href="#password">Password</a><a href="#vault">Locked notes</a><a href="#notifications">Notifications</a>
+    <a href="#appearance">Appearance</a><a href="#import">Import</a><a href="#export">Export</a><a href="#assistant">Assistant</a><a href="#danger">Delete account</a>
+  </nav>
+
   {# ---------- Change password ---------- #}
-  <section class="panel settings-section">
+  <section class="panel settings-section" id="password">
     <div class="settings-intro">
       <span class="stat-icon">{{ icon('lock', 18) }}</span>
       <div>
@@ -48,8 +54,58 @@
     </form>
   </section>
 
+  {# ---------- Locked notes (vault) ---------- #}
+  <section class="panel settings-section" id="vault">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('shield', 18) }}</span>
+      <div>
+        <h2>Locked notes</h2>
+        <p class="muted">Lock confidential notes with a separate PIN. Their text is <strong>encrypted</strong> in the database
+          (AES via Fernet, key derived from your PIN with PBKDF2). If you forget the PIN, locked notes cannot be recovered.</p>
+      </div>
+    </div>
+    <div class="vault-status">
+      {% if g.user['vault_hash'] %}
+        <span class="badge {{ 'badge-on' if vault_open else '' }}">{{ icon('unlock' if vault_open else 'lock', 13) }} {{ 'Open now' if vault_open else 'Locked' }}</span>
+        <span class="muted">{{ locked }} locked note{{ '' if locked == 1 else 's' }} · re-locks after {{ g.user['lock_minutes'] }} min of inactivity</span>
+        {% if vault_open %}
+        <form method="post" action="{{ url_for('vault.lock_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ url_for('account.settings') }}#vault"><button class="btn btn-secondary btn-sm">{{ icon('lock', 14) }} Lock now</button></form>
+        {% endif %}
+      {% else %}
+        <span class="badge">Not set up</span><span class="muted">Create a PIN to start locking notes.</span>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('vault.setup') }}" class="form settings-form" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if g.user['vault_hash'] %}
+      <div class="field"><label for="current_pin">Current PIN</label><input type="password" id="current_pin" name="current_pin" autocomplete="off"></div>
+      {% endif %}
+      <div class="field-row">
+        <div class="field"><label for="pin">{{ 'New PIN' if g.user['vault_hash'] else 'PIN' }}</label><input type="password" id="pin" name="pin" autocomplete="off" aria-describedby="pin-hint"><small class="hint" id="pin-hint">{{ min_pin }}-{{ max_pin }} characters</small></div>
+        <div class="field"><label for="confirm_pin">Confirm PIN</label><input type="password" id="confirm_pin" name="confirm_pin" autocomplete="off"></div>
+      </div>
+      <div class="field field-inline"><label for="lock_minutes">Re-lock after</label>
+        <select id="lock_minutes" name="lock_minutes">{% for m in [1, 2, 5, 10, 15, 30, 60] %}<option value="{{ m }}" {{ 'selected' if g.user['lock_minutes'] == m }}>{{ m }} minute{{ '' if m == 1 else 's' }} without use</option>{% endfor %}</select></div>
+      <div class="actions"><button class="btn btn-primary">{{ 'Save changes' if g.user['vault_hash'] else 'Create PIN' }}</button></div>
+    </form>
+  </section>
+
+  {# ---------- Notifications ---------- #}
+  <section class="panel settings-section" id="notifications">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('bell', 18) }}</span>
+      <div><h2>Notifications</h2><p class="muted">Reminders are stored on the server and always appear under the bell. Choose whether your browser should also pop up a notification.</p></div>
+    </div>
+    <form method="post" action="{{ url_for('account.preferences') }}" class="pref-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="switch"><input type="checkbox" name="notify_browser" value="1" {{ 'checked' if g.user['notify_browser'] }}><span class="switch-ui" aria-hidden="true"></span><span>Browser notifications for reminders and deadlines</span></label>
+      <button type="button" class="btn btn-secondary btn-sm" data-enable-reminders hidden>{{ icon('bell', 14) }} Allow in this browser</button>
+      <button class="btn btn-primary btn-sm">Save</button>
+    </form>
+  </section>
+
   {# ---------- Appearance ---------- #}
-  <section class="panel settings-section">
+  <section class="panel settings-section" id="appearance">
     <div class="settings-intro">
       <span class="stat-icon">{{ icon('sun', 18) }}</span>
       <div>
@@ -67,20 +123,49 @@
     </div>
   </section>
 
+  {# ---------- Import ---------- #}
+  <section class="panel settings-section" id="import">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('upload', 18) }}</span>
+      <div><h2>Import notes</h2><p class="muted">Upload up to 20 <strong>.md</strong> or <strong>.txt</strong> files (max 200 KB each). The first “# Heading” becomes the title,
+        a category is suggested automatically, and imported notes are tagged <code>#imported</code>.</p></div>
+    </div>
+    <form method="post" action="{{ url_for('transfer.import_notes') }}" enctype="multipart/form-data" class="import-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="dropzone" data-dropzone>
+        {{ icon('upload', 22) }}<span data-dropzone-text>Drop files here or <u>choose files</u></span>
+        <input type="file" name="files" multiple accept=".md,.markdown,.txt,text/markdown,text/plain">
+      </label>
+      <button class="btn btn-primary">{{ icon('upload', 15) }} Import</button>
+    </form>
+  </section>
+
   {# ---------- Export ---------- #}
-  <section class="panel settings-section settings-inline">
+  <section class="panel settings-section" id="export">
     <div class="settings-intro">
       <span class="stat-icon">{{ icon('download', 18) }}</span>
-      <div>
-        <h2>Export your notes</h2>
-        <p class="muted">Download all active notes as a .zip of text files. Your data is yours.</p>
-      </div>
+      <div><h2>Export your notes</h2><p class="muted">Download all active notes. Single notes can be exported from their page. Locked notes are only exported readable while they are unlocked.</p></div>
     </div>
-    <a class="btn btn-secondary" href="{{ url_for('account.export_notes') }}">{{ icon('download', 16) }} Download .zip</a>
+    <div class="export-options">
+      <a class="export-card" href="{{ url_for('transfer.export_all', format='md') }}">{{ icon('file', 20) }}<strong>Markdown</strong><span>.zip of .md files · keeps formatting</span></a>
+      <a class="export-card" href="{{ url_for('transfer.export_all', format='pdf') }}">{{ icon('file', 20) }}<strong>PDF</strong><span>one document, one page per note</span></a>
+      <a class="export-card" href="{{ url_for('transfer.export_all', format='txt') }}">{{ icon('file', 20) }}<strong>Plain text</strong><span>.zip of .txt files</span></a>
+    </div>
+  </section>
+
+  {# ---------- Assistant ---------- #}
+  <section class="panel settings-section settings-inline" id="assistant">
+    <div class="settings-intro">
+      <span class="stat-icon">{{ icon('sparkles', 18) }}</span>
+      <div><h2>AI assistant</h2>
+        <p class="muted">{% if ai_enabled %}Connected to Claude (Anthropic API). If it is unavailable, the built-in assistant is used.
+        {% else %}Using the <strong>built-in assistant</strong> (plain Python, works offline). To use Claude, set the <code>ANTHROPIC_API_KEY</code> environment variable before starting the app.{% endif %}</p></div>
+    </div>
+    <span class="badge {{ 'badge-on' if ai_enabled }}">{{ 'Claude' if ai_enabled else 'Built-in' }}</span>
   </section>
 
   {# ---------- Danger zone ---------- #}
-  <section class="panel settings-section settings-inline danger-zone">
+  <section class="panel settings-section settings-inline danger-zone" id="danger">
     <div class="settings-intro">
       <span class="stat-icon danger">{{ icon('alert', 18) }}</span>
       <div>

@@ -2,28 +2,69 @@
 {% from '_deadline.html' import deadline_chip %}
 {% block title %}{{ note['title'] }}{% endblock %}
 {% block page_title %}Note{% endblock %}
-{% block page_subtitle %}{{ categories.get(note['category'], 'Personal') }} · {{ words }} words · {{ minutes }} min read{% endblock %}
+{% block page_subtitle %}{{ categories.get(note['category'], 'Personal') }} · {{ words }} words · {{ chars }} characters · {{ minutes }} min read{% endblock %}
 {% block page_actions %}<a class="btn btn-primary" href="{{ url_for('notes.edit', note_id=note['id']) }}">{{ icon('edit', 16) }}<span>Edit</span></a>{% endblock %}
+{% macro toggle(endpoint, ic, label, active, title) -%}
+<form action="{{ url_for(endpoint, note_id=note['id']) }}" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="next" value="{{ url_for('notes.view', note_id=note['id']) }}">
+  <button class="tool-btn{{ ' active' if active }}" title="{{ title }}" aria-pressed="{{ 'true' if active else 'false' }}">{{ icon(ic, 16) }}<span>{{ label }}</span></button>
+</form>
+{%- endmacro %}
 {% block content %}
-<div class="narrow">
+<div class="narrow wide">
   <a class="back" href="{{ url_for('notes.list_notes') }}">{{ icon('back', 16) }} All notes</a>
+  <div class="note-layout">
   <article class="panel note-full">
     <header class="note-head">
       <div class="note-tags">
         <span class="chip chip-{{ note['category'] }}">{{ categories.get(note['category'], 'Personal') }}</span>
+        {% if note['priority'] %}<span class="chip chip-prio-{{ note['priority'] }}"><span class="prio prio-{{ note['priority'] }}"></span>{{ priorities[note['priority']] }} priority</span>{% endif %}
         {% if note['pinned'] %}<span class="chip chip-pinned">{{ icon('pin', 12) }} Pinned</span>{% endif %}
+        {% if note['locked'] %}<span class="chip chip-locked">{{ icon('lock', 12) }} Encrypted</span>{% endif %}
+        {% if note['archived_at'] %}<span class="chip chip-archived">{{ icon('archive', 12) }} Archived</span>{% endif %}
         {{ deadline_chip(note) }}
       </div>
-      <h1>{{ note['title'] }}</h1>
+      <h1>{% if note['favorite'] %}<span class="star-on" title="Favourite">★</span> {% endif %}{{ note['title'] }}</h1>
+      {% if note_tags %}<div class="tag-row">{% for t in note_tags %}<a class="tag" href="{{ url_for('notes.list_notes', tag=t) }}">#{{ t }}</a>{% endfor %}</div>{% endif %}
       <div class="note-info">
         <span>{{ icon('calendar', 14) }} Created <time datetime="{{ note['created_at']|iso_utc }}" data-absolute>{{ note['created_at']|nice_date }}</time></span>
         <span>{{ icon('clock', 14) }} Edited <time datetime="{{ note['updated_at']|iso_utc }}" data-relative>{{ note['updated_at']|nice_date }}</time></span>
         <span>{{ icon('book', 14) }} {{ minutes }} min read</span>
       </div>
     </header>
+
+    <div class="note-toolbar" role="toolbar" aria-label="Note actions">
+      {{ toggle('notes.toggle_favorite', 'star', 'Favourite', note['favorite'], 'Add to favourites') }}
+      {{ toggle('notes.toggle_pin', 'pin', 'Pin', note['pinned'], 'Pin to the top') }}
+      {{ toggle('notes.toggle_archive', 'archive', 'Archive', note['archived_at'], 'Archive') }}
+      <a class="tool-btn" href="{{ url_for('versions.history', note_id=note['id']) }}">{{ icon('history', 16) }}<span>History{% if versions %} ({{ versions }}){% endif %}</span></a>
+      {% if note['locked'] %}
+      <form action="{{ url_for('vault.unlock_note', note_id=note['id']) }}" method="post" data-confirm="Remove the lock? The note will be stored as normal, unencrypted text again.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="tool-btn active">{{ icon('unlock', 16) }}<span>Remove lock</span></button>
+      </form>
+      {% elif has_vault %}
+      <form action="{{ url_for('vault.lock_note', note_id=note['id']) }}" method="post" {% if vault_open %}data-confirm="Lock and encrypt this note? Its older versions will be deleted, because they are stored unencrypted."{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if vault_open %}<button class="tool-btn">{{ icon('lock', 16) }}<span>Lock</span></button>
+        {% else %}<button type="button" class="tool-btn" data-open="vault-dialog">{{ icon('lock', 16) }}<span>Lock</span></button>{% endif %}
+      </form>
+      {% else %}
+      <a class="tool-btn" href="{{ url_for('account.settings') }}#vault" title="Set a vault PIN to lock notes">{{ icon('lock', 16) }}<span>Lock</span></a>
+      {% endif %}
+      <div class="menu" data-menu>
+        <button type="button" class="tool-btn" data-menu-toggle aria-haspopup="true" aria-expanded="false">{{ icon('download', 16) }}<span>Export</span></button>
+        <div class="menu-panel" data-menu-panel hidden>
+          <a href="{{ url_for('transfer.export_one', note_id=note['id'], fmt='pdf') }}">{{ icon('file', 15) }} PDF document</a>
+          <a href="{{ url_for('transfer.export_one', note_id=note['id'], fmt='md') }}">{{ icon('file', 15) }} Markdown (.md)</a>
+          <a href="{{ url_for('transfer.export_one', note_id=note['id'], fmt='txt') }}">{{ icon('file', 15) }} Plain text (.txt)</a>
+        </div>
+      </div>
+    </div>
+
     {% set status = deadline(note) %}
     {% if status %}
-    {# Live countdown (days : hours : minutes : seconds), updated every second by app.js. #}
     <section class="task-banner task-{{ status }}" data-countdown="{{ note['due_at']|iso_utc }}"
              data-done="{{ 1 if note['completed_at'] else 0 }}" aria-label="Deadline">
       <div class="task-info">
@@ -49,17 +90,98 @@
       </form>
     </section>
     {% endif %}
-    <div class="note-body">{{ note['content'] }}</div>
+    <div class="note-body markdown">{{ body }}</div>
+
     <footer class="note-actions">
       <a class="btn btn-secondary" href="{{ url_for('notes.edit', note_id=note['id']) }}">{{ icon('edit', 16) }} Edit</a>
-      <form action="{{ url_for('notes.toggle_pin', note_id=note['id']) }}" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="next" value="{{ url_for('notes.view', note_id=note['id']) }}">
-        <button class="btn btn-secondary">{{ icon('pin', 16) }} {{ 'Unpin' if note['pinned'] else 'Pin' }}</button>
-      </form>
       <button class="btn btn-danger-ghost" data-open="delete-dialog">{{ icon('trash', 16) }} Delete</button>
     </footer>
   </article>
+
+  <div class="note-side">
+    {# ---------- Task items ---------- #}
+    <section class="panel" id="tasks">
+      <div class="panel-head">
+        <div><h2>Tasks</h2><p class="muted">{{ task_items|selectattr('done_at')|list|length }} of {{ task_items|length }} done</p></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-extract-tasks data-url="{{ url_for('tasks.extract', note_id=note['id']) }}">{{ icon('sparkles', 15) }} Extract tasks</button>
+      </div>
+      {% if task_items %}
+      <div class="progress task-progress"><span class="fill-study" style="--w: {{ ((task_items|selectattr('done_at')|list|length) / task_items|length * 100)|round|int }}%"></span></div>
+      <ul class="task-list">
+        {% for t in task_items %}
+        <li class="task-row{{ ' is-done' if t['done_at'] }}">
+          <form method="post" action="{{ url_for('tasks.toggle', task_id=t['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('notes.view', note_id=note['id']) }}#tasks">
+            <button class="check{{ ' active' if t['done_at'] }}" aria-label="{{ 'Mark as not done' if t['done_at'] else 'Mark as done' }}: {{ t['text'] }}">{{ icon('circle-check' if t['done_at'] else 'circle', 18) }}</button>
+          </form>
+          <div class="task-main">
+            <span class="task-text">{{ t['text'] }}</span>
+            <span class="task-meta">
+              {% if t['priority'] %}<span class="prio prio-{{ t['priority'] }}" title="{{ priorities[t['priority']] }} priority"></span>{{ priorities[t['priority']] }}{% endif %}
+              {% if t['due_at'] %}<span class="due" data-due="{{ t['due_at']|iso_utc }}" data-done="{{ 1 if t['done_at'] else 0 }}"><span data-due-text>Due {{ t['due_at']|nice_date }}</span></span>{% endif %}
+            </span>
+          </div>
+          <details class="task-edit">
+            <summary aria-label="Edit task">{{ icon('edit', 15) }}</summary>
+            <form method="post" action="{{ url_for('tasks.edit', task_id=t['id']) }}" class="task-edit-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tz_offset" data-tz-offset>
+              <input name="text" value="{{ t['text'] }}" maxlength="200" aria-label="Task text">
+              <select name="priority" aria-label="Priority">{% for v, l in priorities.items() %}<option value="{{ v }}" {{ 'selected' if t['priority'] == v }}>{{ l }}</option>{% endfor %}</select>
+              <input type="datetime-local" name="due_at" {% if t['due_at'] %}data-utc="{{ t['due_at']|iso_utc }}" value="{{ (t['due_at']|iso_utc)[:16] }}"{% endif %} aria-label="Due date">
+              <div class="row-actions">
+                <button class="btn btn-primary btn-sm">Save</button>
+              </div>
+            </form>
+            <form method="post" action="{{ url_for('tasks.delete', task_id=t['id']) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-danger-ghost btn-sm">{{ icon('trash', 14) }} Delete task</button>
+            </form>
+          </details>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small-empty">No tasks yet. Click <strong>Extract tasks</strong> to find action items in this note, or add one below.</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('tasks.create', note_id=note['id']) }}" class="add-task">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tz_offset" data-tz-offset>
+        <input name="text" maxlength="200" placeholder="Add a task…" aria-label="New task" required>
+        <input type="hidden" name="priority" value="0"><input type="hidden" name="due_at" value="">
+        <button class="btn btn-secondary btn-sm">{{ icon('plus', 15) }} Add</button>
+      </form>
+    </section>
+
+    {# ---------- Reminders ---------- #}
+    <section class="panel" id="reminders">
+      <div class="panel-head"><div><h2>Reminders</h2><p class="muted">Saved on the server, so they work even when Notely is closed</p></div></div>
+      {% if reminders %}
+      <ul class="reminder-list">
+        {% for r in reminders %}
+        <li>
+          {{ icon('bell', 15) }}
+          <span><time datetime="{{ r['remind_at']|iso_utc }}" data-absolute>{{ r['remind_at']|nice_date }}</time>
+            {% if r['repeat'] != 'none' %}<small class="muted"> · repeats {{ r['repeat'] }}</small>{% endif %}</span>
+          <form method="post" action="{{ url_for('reminders.delete', reminder_id=r['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="icon-btn danger" aria-label="Delete reminder">{{ icon('x', 15) }}</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('reminders.create', note_id=note['id']) }}" class="add-reminder">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tz_offset" data-tz-offset>
+        <input type="datetime-local" name="remind_at" required aria-label="Reminder time">
+        <select name="repeat" aria-label="Repeat">
+          <option value="none">Once</option><option value="daily">Every day</option>
+          <option value="weekly">Every week</option><option value="monthly">Every month</option>
+        </select>
+        <button class="btn btn-secondary btn-sm">{{ icon('bell', 15) }} Remind me</button>
+      </form>
+    </section>
+  </div>
+</div>
 </div>
 
 <dialog id="delete-dialog" class="dialog">
@@ -74,4 +196,33 @@
     </form>
   </div>
 </dialog>
+
+{# Extract tasks: the user reviews the suggestions before anything is saved. #}
+<dialog id="extract-dialog" class="dialog dialog-wide">
+  <h2>{{ icon('sparkles', 18) }} Tasks found in this note</h2>
+  <p class="muted">Tick the tasks you want, edit them if needed, then add them.</p>
+  <form method="post" action="{{ url_for('tasks.create', note_id=note['id']) }}" data-extract-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tz_offset" data-tz-offset>
+    <div class="extract-list" data-extract-list></div>
+    <p class="muted" data-extract-empty hidden>No action items found. Tasks are lines like “- buy milk” or sentences starting with a verb, like “Prepare the slides”.</p>
+    <div class="actions">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary" data-extract-submit>Add selected tasks</button>
+    </div>
+  </form>
+</dialog>
+
+{% if has_vault and not vault_open and not note['locked'] %}
+<dialog id="vault-dialog" class="dialog">
+  <div class="dialog-icon lock">{{ icon('lock', 22) }}</div>
+  <h2>Enter your vault PIN</h2>
+  <p class="muted">Your PIN is needed to encrypt this note.</p>
+  <form method="post" action="{{ url_for('vault.unlock') }}" class="form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('notes.view', note_id=note['id']) }}">
+    <input type="password" name="pin" inputmode="numeric" autocomplete="off" placeholder="Vault PIN" required aria-label="Vault PIN">
+    <div class="actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Unlock</button></div>
+  </form>
+</dialog>
+{% endif %}
 {% endblock %}
