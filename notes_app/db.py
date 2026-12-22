@@ -1,4 +1,5 @@
 """Database helpers (plain sqlite3 so the SQL is easy to read)."""
+import re
 import sqlite3
 
 import click
@@ -20,11 +21,53 @@ def close_db(e: BaseException | None = None) -> None:
         db.close()
 
 
+def _schema_sql() -> str:
+    with current_app.open_resource("schema.sql") as f:
+        return f.read().decode("utf8")
+
+
+# Indexes make the most common queries fast (they are created if missing).
+INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_notes_user_updated ON notes (user_id, deleted_at, updated_at)",
+    "CREATE INDEX IF NOT EXISTS idx_notes_user_due ON notes (user_id, due_at)",
+    "CREATE INDEX IF NOT EXISTS idx_notes_user_created ON notes (user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_note_tags_tag ON note_tags (tag_id)",
+    "CREATE INDEX IF NOT EXISTS idx_versions_note ON note_versions (note_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_tasks_user ON task_items (user_id, done_at, due_at)",
+    "CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders (user_id, dismissed_at, remind_at)",
+    "CREATE INDEX IF NOT EXISTS idx_focus_user ON focus_sessions (user_id, completed_at)",
+    "CREATE INDEX IF NOT EXISTS idx_ai_user ON ai_requests (user_id, created_at)",
+]
+
+# Columns added after the first version of the app: (table, column, definition).
+NEW_COLUMNS = [
+    ("notes", "pinned", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "category", "TEXT NOT NULL DEFAULT 'personal'"),
+    ("notes", "deleted_at", "TIMESTAMP"),
+    ("notes", "due_at", "TEXT"),
+    ("notes", "completed_at", "TEXT"),
+    ("notes", "favorite", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "priority", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "locked", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "archived_at", "TIMESTAMP"),
+    ("users", "weekly_goal", "INTEGER NOT NULL DEFAULT 5"),
+    ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "locked_until", "TEXT"),
+    ("users", "vault_hash", "TEXT"),
+    ("users", "vault_salt", "TEXT"),
+    ("users", "lock_minutes", "INTEGER NOT NULL DEFAULT 5"),
+    ("users", "notify_browser", "INTEGER NOT NULL DEFAULT 1"),
+    ("users", "created_at", "TIMESTAMP"),
+]
+
+
 def init_db() -> None:
     """Create the tables from schema.sql (deletes existing data)."""
     db = get_db()
-    with current_app.open_resource("schema.sql") as f:
-        db.executescript(f.read().decode("utf8"))
+    db.executescript(_schema_sql())
+    for sql in INDEXES:
+        db.execute(sql)
+    db.commit()
 
 
 def _add_column_if_missing(table: str, column: str, definition: str) -> None:
@@ -32,15 +75,14 @@ def _add_column_if_missing(table: str, column: str, definition: str) -> None:
     columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
     if column not in columns:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-        db.commit()
 
 
 def ensure_schema() -> None:
     """Make sure the database is ready without deleting anything.
 
     - If there are no tables yet, create them.
-    - If the database comes from an older version of the app, add the new
-      columns. Existing notes are kept.
+    - If the database comes from an older version of the app, create the new
+      tables and add the new columns. Existing notes are kept.
     """
     db = get_db()
     tables = {row["name"] for row in
@@ -48,20 +90,13 @@ def ensure_schema() -> None:
     if "users" not in tables:
         init_db()
         return
-    _add_column_if_missing("notes", "pinned", "INTEGER NOT NULL DEFAULT 0")
-    _add_column_if_missing("notes", "category", "TEXT NOT NULL DEFAULT 'personal'")
-    _add_column_if_missing("users", "weekly_goal", "INTEGER NOT NULL DEFAULT 5")
-    _add_column_if_missing("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0")
-    _add_column_if_missing("users", "locked_until", "TEXT")
-    _add_column_if_missing("notes", "deleted_at", "TIMESTAMP")
-    _add_column_if_missing("notes", "due_at", "TEXT")
-    _add_column_if_missing("notes", "completed_at", "TEXT")
-    db.execute("""CREATE TABLE IF NOT EXISTS focus_sessions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL,
-        minutes INTEGER NOT NULL,
-        completed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)""")
+    # Every "CREATE TABLE" in schema.sql, run with IF NOT EXISTS (one source of truth).
+    for statement in re.findall(r"CREATE TABLE \w+ \(.*?\n\);", _schema_sql(), re.S):
+        db.execute(statement.replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS", 1))
+    for table, column, definition in NEW_COLUMNS:
+        _add_column_if_missing(table, column, definition)
+    for sql in INDEXES:
+        db.execute(sql)
     db.commit()
 
 

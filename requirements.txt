@@ -1,3 +1,7 @@
 Flask>=3.0
 pytest>=8.0
 pytest-cov>=5.0
+Markdown>=3.5
+nh3>=0.2
+cryptography>=42
+fpdf2>=2.8
